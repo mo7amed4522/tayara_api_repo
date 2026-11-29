@@ -38,7 +38,7 @@ func initBizRouter(routers ...*gin.RouterGroup) {
 
 	// catalog (packages by agent, moderation by admin, browsing by public/buyer)
 	router.RouterGroupApp.Catalog.InitCatalogRouter(publicGroup, managePrivate, systemPrivate)
-	router.RouterGroupApp.Catalog.InitCustomTripRouter(managePrivate)
+	router.RouterGroupApp.Catalog.InitCustomTripRouter(publicGroup, managePrivate)
 
 	// booking lifecycle (user requests, agent reviews/offers, admin monitors/force-cancels)
 	router.RouterGroupApp.Booking.InitBookingRouter(publicGroup, managePrivate, systemPrivate)

@@ -10,6 +10,87 @@ import (
 
 type CustomTripApi struct{}
 
+// GetPublicTemplate
+//
+//	@Tags		Catalog
+//	@Summary	Customer fetches the full custom-trip builder template for a destination country
+//	@Produce	application/json
+//	@Param		destinationCountryId	query		int	true	"destination country id"
+//	@Success	200		{object}	response.Response
+//	@Router		/api/v1/catalog/custom-trip/template [get]
+func (CustomTripApi) GetPublicTemplate(c *gin.Context) {
+	destinationCountryID := uint(utils.StringToInt(c.Query("destinationCountryId")))
+	if destinationCountryID == 0 {
+		response.FailWithMessage("destinationCountryId is required", c)
+		return
+	}
+	tpl, err := catalogService.CustomTripCustomerServices.GetPublicTemplateByCountry(destinationCountryID)
+	if err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithData(tpl, c)
+}
+
+// ListCountries
+//
+//	@Tags		Catalog
+//	@Summary	Customer fetches the available destination countries
+//	@Produce	application/json
+//	@Success	200	{object}	response.Response
+//	@Router		/api/v1/catalog/custom-trip/countries [get]
+func (CustomTripApi) ListCountries(c *gin.Context) {
+	list, err := catalogService.CustomTripCustomerServices.ListActiveCountries()
+	if err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithData(list, c)
+}
+
+// ListDocumentTypes
+//
+//	@Tags		Catalog
+//	@Summary	Customer fetches the available document types
+//	@Produce	application/json
+//	@Success	200	{object}	response.Response
+//	@Router		/api/v1/catalog/custom-trip/document-types [get]
+func (CustomTripApi) ListDocumentTypes(c *gin.Context) {
+	list, err := catalogService.CustomTripCustomerServices.ListDocumentTypes()
+	if err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithData(list, c)
+}
+
+// SubmitRequest
+//
+//	@Tags		Catalog
+//	@Summary	Customer submits a custom-trip request from an agent template
+//	@Produce	application/json
+//	@Param		data	body		catalogReq.CustomTripCustomerRequestReq	true	"request payload"
+//	@Success	200		{object}	response.Response
+//	@Router		/api/v1/catalog/custom-trip/request [post]
+func (CustomTripApi) SubmitRequest(c *gin.Context) {
+	customerID := utils.GetBxUserID(c)
+	if customerID == 0 {
+		response.FailWithMessage("unauthorized customer", c)
+		return
+	}
+	var req catalogReq.CustomTripCustomerRequestReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	ctr, err := catalogService.CustomTripCustomerServices.CreateCustomerRequest(customerID, req)
+	if err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithData(ctr, c)
+}
+
 // CreateTemplate
 //
 //	@Tags		Catalog

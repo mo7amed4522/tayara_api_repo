@@ -483,6 +483,35 @@ definitions:
     - targetId
     - targetType
     type: object
+  request.CustomTripCustomerRequestReq:
+    properties:
+      destinationCountryId:
+        type: integer
+      endDate:
+        description: YYYY-MM-DD or RFC3339
+        type: string
+      estimatedCost:
+        type: integer
+      flightClass:
+        type: string
+      hotelLevel:
+        type: string
+      notes:
+        type: string
+      selections:
+        allOf:
+        - $ref: '#/definitions/common.JSONMap'
+        description: activities, itinerary, extras
+      startDate:
+        description: YYYY-MM-DD or RFC3339
+        type: string
+      templateId:
+        type: integer
+      travelersCount:
+        type: integer
+    required:
+    - templateId
+    type: object
   request.CustomTripTemplateReq:
     properties:
       activities:
@@ -2845,6 +2874,68 @@ paths:
           schema:
             $ref: '#/definitions/response.Response'
       summary: Admin moderates a package (approve/hide/flag/disable)
+      tags:
+      - Catalog
+  /api/v1/catalog/custom-trip/countries:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Customer fetches the available destination countries
+      tags:
+      - Catalog
+  /api/v1/catalog/custom-trip/document-types:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Customer fetches the available document types
+      tags:
+      - Catalog
+  /api/v1/catalog/custom-trip/request:
+    post:
+      parameters:
+      - description: request payload
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/request.CustomTripCustomerRequestReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Customer submits a custom-trip request from an agent template
+      tags:
+      - Catalog
+  /api/v1/catalog/custom-trip/template:
+    get:
+      parameters:
+      - description: destination country id
+        in: query
+        name: destinationCountryId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Customer fetches the full custom-trip builder template for a destination
+        country
       tags:
       - Catalog
   /api/v1/catalog/packages:

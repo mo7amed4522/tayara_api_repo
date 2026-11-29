@@ -80,7 +80,7 @@ func (u *userInit) InitializeData(ctx context.Context) (context.Context, error) 
 			Username:         "mo7amed4522@gmail.com",
 			Password:         "", // Google users have no local password
 			NickName:         "Khaled",
-			HeaderImg:        "https://raw.githubusercontent.com/mo7amed4522/new_app/refs/heads/master/logo.png",
+			HeaderImg:        "https://picsum.photos/seed/tayara-khaled-profile/400/400",
 			PhoneCountryCode: "+971",
 			Phone:            "0544523695",
 			Email:            "mo7amed4522@gmail.com",
@@ -104,6 +104,10 @@ func (u *userInit) InitializeData(ctx context.Context) (context.Context, error) 
 		{Value: "AED", Label: "AED", Type: "currency", Description: "Currency", Sort: 1, Remarks: "currency"},
 		{Value: "USD", Label: "USD", Type: "currency", Description: "Currency", Sort: 2, Remarks: "currency"},
 	}).Error; err != nil {
+		return ctx, err
+	}
+	// 54 more customers so user lists, KYC filters and blocked/pending states have volume.
+	if err := seedGeneratedUsers(db); err != nil {
 		return ctx, err
 	}
 	return ctx, nil

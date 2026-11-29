@@ -68,6 +68,31 @@ func (a *adminInit) InitializeData(ctx context.Context) (context.Context, error)
 			PhoneCountryCode: "+971", Phone: "0503333333", Email: "finance@tayara.test",
 			Department: "Finance", JobTitle: "Refunds & Payouts",
 		},
+		{
+			Username: "support", NickName: "Support Lead", Password: password,
+			PhoneCountryCode: "+971", Phone: "0504444444", Email: "support@tayara.test",
+			Department: "Support", JobTitle: "Customer Support Lead",
+		},
+		{
+			Username: "risk", NickName: "Risk Analyst", Password: password,
+			PhoneCountryCode: "+971", Phone: "0505555555", Email: "risk@tayara.test",
+			Department: "Risk", JobTitle: "Fraud & Risk Analyst",
+		},
+		{
+			Username: "marketing", NickName: "Marketing Manager", Password: password,
+			PhoneCountryCode: "+971", Phone: "0506666666", Email: "marketing@tayara.test",
+			Department: "Marketing", JobTitle: "Campaigns & Ads",
+		},
+		{
+			Username: "analyst", NickName: "Business Analyst", Password: password,
+			PhoneCountryCode: "+971", Phone: "0507777777", Email: "analyst@tayara.test",
+			Department: "Analytics", JobTitle: "Business Intelligence",
+		},
+		{
+			Username: "content", NickName: "Content Lead", Password: password,
+			PhoneCountryCode: "+971", Phone: "0508888888", Email: "content@tayara.test",
+			Department: "Content", JobTitle: "Explore & Editorial",
+		},
 	}
 	if err := db.Create(&admins).Error; err != nil {
 		return ctx, err
@@ -79,6 +104,18 @@ func (a *adminInit) InitializeData(ctx context.Context) (context.Context, error)
 		{
 			Email: "admin@tayara.test", Role: "admin",
 			TokenHash: utils.BcryptHash("reset-token-demo-0001"), Used: false, ExpiresAt: &now,
+		},
+		{
+			Email: "moderator@tayara.test", Role: "admin",
+			TokenHash: utils.BcryptHash("reset-token-demo-0002"), Used: false, ExpiresAt: &now,
+		},
+		{
+			Email: "finance@tayara.test", Role: "admin",
+			TokenHash: utils.BcryptHash("reset-token-demo-0003"), Used: true, ExpiresAt: &now,
+		},
+		{
+			Email: "risk@tayara.test", Role: "admin",
+			TokenHash: utils.BcryptHash("reset-token-demo-0004"), Used: false, ExpiresAt: &now,
 		},
 	}
 	if err := db.Create(&reset).Error; err != nil {
@@ -115,7 +152,6 @@ func (c *casbinInit) DataInserted(ctx context.Context) bool {
 
 // InitializeData seeds the default authority→route matrix for the three built-in
 // roles (1=admin, 2=agent, 3=user). Each rule is a p-type policy:
-//
 //
 //	p <authority_id> <path> <method>
 //

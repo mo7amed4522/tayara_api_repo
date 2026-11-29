@@ -2310,6 +2310,102 @@
                 }
             }
         },
+        "/api/v1/catalog/custom-trip/countries": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Customer fetches the available destination countries",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/catalog/custom-trip/document-types": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Customer fetches the available document types",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/catalog/custom-trip/request": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Customer submits a custom-trip request from an agent template",
+                "parameters": [
+                    {
+                        "description": "request payload",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/request.CustomTripCustomerRequestReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/catalog/custom-trip/template": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Customer fetches the full custom-trip builder template for a destination country",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "destination country id",
+                        "name": "destinationCountryId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/catalog/packages": {
             "get": {
                 "produces": [
@@ -7948,6 +8044,51 @@
                         "trip",
                         "agency"
                     ]
+                }
+            }
+        },
+        "request.CustomTripCustomerRequestReq": {
+            "type": "object",
+            "required": [
+                "templateId"
+            ],
+            "properties": {
+                "destinationCountryId": {
+                    "type": "integer"
+                },
+                "endDate": {
+                    "description": "YYYY-MM-DD or RFC3339",
+                    "type": "string"
+                },
+                "estimatedCost": {
+                    "type": "integer"
+                },
+                "flightClass": {
+                    "type": "string"
+                },
+                "hotelLevel": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "selections": {
+                    "description": "activities, itinerary, extras",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/common.JSONMap"
+                        }
+                    ]
+                },
+                "startDate": {
+                    "description": "YYYY-MM-DD or RFC3339",
+                    "type": "string"
+                },
+                "templateId": {
+                    "type": "integer"
+                },
+                "travelersCount": {
+                    "type": "integer"
                 }
             }
         },
