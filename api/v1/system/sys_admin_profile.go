@@ -104,7 +104,12 @@ func (sysAdminProfileApi SysAdminProfileApi) ChangePassword(c *gin.Context) {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
-	req.ID = utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
+	req.ID = adminID
 	if err := sysAdminProfile.ChangePassword(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return

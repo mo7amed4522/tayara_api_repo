@@ -98,6 +98,11 @@ func (e *engageInit) InitializeData(ctx context.Context) (context.Context, error
 	if err := db.Create(seedPackageTopics(pIstanbul, pDubai, pBali, pMaldives)).Error; err != nil {
 		return ctx, err
 	}
+	// Reviews, notifications, ads/clicks, wishlists, shares, coupons, device tokens and
+	// package↔topic links generated across the whole marketplace.
+	if err := seedGeneratedEngagement(db, now); err != nil {
+		return ctx, err
+	}
 	return ctx, nil
 }
 
@@ -146,7 +151,7 @@ func seedAds(db *gorm.DB, now time.Time) []engmodel.AdCreative {
 		{
 			AdCode: "AD-5001", Title: "Summer in Istanbul", Placement: "home_top_banner", Status: "active",
 			DisplayOrder: 1, StartDatetime: activeStart, EndDatetime: activeEnd,
-			BannerImageURL: "https://img.magnific.com/free-psd/travel-tourism-social-media-post-template_47987-29099.jpg?semt=ais_hybrid&w=740&q=80",
+			BannerImageURL: "https://picsum.photos/seed/tayara-promo-1/1600/600",
 			OverlayTitle:   "Istanbul", OverlaySubtitle: "From AED 3,200", CtaLabel: "Explore",
 			RedirectType:    "packages_by_destination",
 			TargetCountryID: uintPtr(countryIDByCode(db, "TR")), Impressions: 1284, Clicks: 96, CreatedBy: 1,
@@ -154,7 +159,7 @@ func seedAds(db *gorm.DB, now time.Time) []engmodel.AdCreative {
 		{
 			AdCode: "AD-5002", Title: "Dubai City Break", Placement: "home_top_banner", Status: "active",
 			DisplayOrder: 2, StartDatetime: activeStart, EndDatetime: activeEnd,
-			BannerImageURL: "https://d1csarkz8obe9u.cloudfront.net/posterpreviews/travel-agency-ad-design-template-b7db8661374e0eb66fad2ff933f59835_screen.jpg?ts=1653886566",
+			BannerImageURL: "https://picsum.photos/seed/tayara-promo-2/1600/600",
 			OverlayTitle:   "Dubai", OverlaySubtitle: "From AED 1,950", CtaLabel: "View deals",
 			RedirectType:    "packages_by_destination",
 			TargetCountryID: uintPtr(countryIDByCode(db, "AE")), Impressions: 872, Clicks: 41, CreatedBy: 1,
@@ -162,7 +167,7 @@ func seedAds(db *gorm.DB, now time.Time) []engmodel.AdCreative {
 		{
 			AdCode: "AD-5003", Title: "Maldives Honeymoon", Placement: "home_top_banner", Status: "active",
 			DisplayOrder: 3, StartDatetime: activeStart, EndDatetime: activeEnd,
-			BannerImageURL: "https://img.magnific.com/free-psd/tour-travel-agency-instagram-post-social-media-post-web-banner-template-design_84443-25291.jpg?semt=ais_hybrid&w=740&q=80",
+			BannerImageURL: "https://picsum.photos/seed/tayara-promo-3/1600/600",
 			OverlayTitle:   "Maldives", OverlaySubtitle: "Honeymoon specials", CtaLabel: "Book now",
 			RedirectType:    "packages_by_destination",
 			TargetCountryID: uintPtr(countryIDByCode(db, "MV")), Impressions: 645, Clicks: 58, CreatedBy: 1,
@@ -170,7 +175,7 @@ func seedAds(db *gorm.DB, now time.Time) []engmodel.AdCreative {
 		{
 			AdCode: "AD-5004", Title: "Escape to Bali", Placement: "explore_top_banner", Status: "scheduled",
 			DisplayOrder: 1, StartDatetime: schedStart, EndDatetime: schedEnd,
-			BannerImageURL: "https://img.magnific.com/free-psd/travel-tourism-instagram-post-social-media-post-template_106176-2392.jpg",
+			BannerImageURL: "https://picsum.photos/seed/tayara-promo-4/1600/600",
 			OverlayTitle:   "Bali", OverlaySubtitle: "Adventure awaits", CtaLabel: "Book now",
 			RedirectType:    "single_agent_packages",
 			TargetPackageID: uintPtr(packageIDByCode(db, "PK-1003")), CreatedBy: 1,
@@ -178,7 +183,7 @@ func seedAds(db *gorm.DB, now time.Time) []engmodel.AdCreative {
 		{
 			AdCode: "AD-5005", Title: "Paris Spring Getaway", Placement: "explore_top_banner", Status: "disabled",
 			DisplayOrder: 2, StartDatetime: activeStart, EndDatetime: activeEnd,
-			BannerImageURL: "https://www.shutterstock.com/image-vector/travel-promo-vector-design-tour-260nw-2172252889.jpg",
+			BannerImageURL: "https://picsum.photos/seed/tayara-promo-5/1600/600",
 			OverlayTitle:   "Paris", OverlaySubtitle: "Cherry blossom season", CtaLabel: "Explore",
 			RedirectType:    "packages_by_destination",
 			TargetCountryID: uintPtr(countryIDByCode(db, "FR")), Impressions: 120, Clicks: 9, CreatedBy: 2,
@@ -186,7 +191,7 @@ func seedAds(db *gorm.DB, now time.Time) []engmodel.AdCreative {
 		{
 			AdCode: "AD-5006", Title: "Bangkok Street Food Fest", Placement: "home_top_banner", Status: "expired",
 			DisplayOrder: 4, StartDatetime: expiredStart, EndDatetime: expiredEnd,
-			BannerImageURL: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTXRrGOt_cVkV4rlhQMvNUSNXTXDUZq0m1PWPuaeOa3rIyR-ub7nHtZZ4E&s=10",
+			BannerImageURL: "https://picsum.photos/seed/tayara-promo-6/1600/600",
 			OverlayTitle:   "Bangkok", OverlaySubtitle: "Street food festival", CtaLabel: "Explore",
 			RedirectType:    "packages_by_destination",
 			TargetCountryID: uintPtr(countryIDByCode(db, "TH")), Impressions: 3120, Clicks: 205, CreatedBy: 1,
@@ -253,8 +258,8 @@ func seedExploreTopics(_ *gorm.DB, now time.Time) []engmodel.ExploreTopic {
 			Name:        "Adventure Trips",
 			NameAr:      "رحلات مغامرة",
 			Description: "Thrilling experiences for adrenaline seekers - hiking, diving, safari and more",
-			ImageURL:    "https://img.magnific.com/free-psd/travel-tourism-instagram-post-social-media-post-template_106176-2392.jpg",
-			IconURL:     "https://img.magnific.com/free-psd/hiking-adventure-icon-template_47987-12345.jpg",
+			ImageURL:    "https://picsum.photos/seed/tayara-promo-7/1600/600",
+			IconURL:     "https://picsum.photos/seed/tayara-promo-8/1600/600",
 			SortOrder:   1,
 			IsActive:    true,
 			CreatedAt:   now,
@@ -265,8 +270,8 @@ func seedExploreTopics(_ *gorm.DB, now time.Time) []engmodel.ExploreTopic {
 			Name:        "Luxury Escapes",
 			NameAr:      "هروب فاخر",
 			Description: "Premium getaways with 5-star amenities, private villas, and exclusive experiences",
-			ImageURL:    "https://d1csarkz8obe9u.cloudfront.net/posterpreviews/travel-agency-ad-design-template-b7db8661374e0eb66fad2ff933f59835_screen.jpg?ts=1653886566",
-			IconURL:     "https://img.magnific.com/free-psd/luxury-travel-icon-template_47987-67890.jpg",
+			ImageURL:    "https://picsum.photos/seed/tayara-promo-9/1600/600",
+			IconURL:     "https://picsum.photos/seed/tayara-promo-10/1600/600",
 			SortOrder:   2,
 			IsActive:    true,
 			CreatedAt:   now,
@@ -277,8 +282,8 @@ func seedExploreTopics(_ *gorm.DB, now time.Time) []engmodel.ExploreTopic {
 			Name:        "Cultural Journeys",
 			NameAr:      "رحلات ثقافية",
 			Description: "Immersive heritage and culture tours - UNESCO sites, local traditions, history",
-			ImageURL:    "https://img.magnific.com/free-psd/tour-travel-agency-instagram-post-social-media-post-web-banner-template-design_84443-25291.jpg?semt=ais_hybrid&w=740&q=80",
-			IconURL:     "https://img.magnific.com/free-psd/cultural-travel-icon-template_47987-11111.jpg",
+			ImageURL:    "https://picsum.photos/seed/tayara-promo-11/1600/600",
+			IconURL:     "https://picsum.photos/seed/tayara-promo-12/1600/600",
 			SortOrder:   3,
 			IsActive:    true,
 			CreatedAt:   now,
@@ -289,8 +294,8 @@ func seedExploreTopics(_ *gorm.DB, now time.Time) []engmodel.ExploreTopic {
 			Name:        "Honeymoon Deals",
 			NameAr:      "عروض شهر العسل",
 			Description: "Romantic packages for newlyweds - private dinners, couples spa, sunset cruises",
-			ImageURL:    "https://img.magnific.com/free-psd/travel-tourism-social-media-post-template_47987-29099.jpg?semt=ais_hybrid&w=740&q=80",
-			IconURL:     "https://img.magnific.com/free-psd/honeymoon-icon-template_47987-22222.jpg",
+			ImageURL:    "https://picsum.photos/seed/tayara-promo-13/1600/600",
+			IconURL:     "https://picsum.photos/seed/tayara-promo-14/1600/600",
 			SortOrder:   4,
 			IsActive:    true,
 			CreatedAt:   now,
@@ -301,8 +306,8 @@ func seedExploreTopics(_ *gorm.DB, now time.Time) []engmodel.ExploreTopic {
 			Name:        "Family Holidays",
 			NameAr:      "عطلات عائلية",
 			Description: "Kid-friendly vacations for all ages - resorts with kids clubs, family activities",
-			ImageURL:    "https://www.shutterstock.com/image-vector/travel-promo-vector-design-tour-260nw-2172252889.jpg",
-			IconURL:     "https://img.magnific.com/free-psd/family-travel-icon-template_47987-33333.jpg",
+			ImageURL:    "https://picsum.photos/seed/tayara-promo-15/1600/600",
+			IconURL:     "https://picsum.photos/seed/tayara-promo-16/1600/600",
 			SortOrder:   5,
 			IsActive:    true,
 			CreatedAt:   now,
@@ -313,8 +318,8 @@ func seedExploreTopics(_ *gorm.DB, now time.Time) []engmodel.ExploreTopic {
 			Name:        "Friends Getaways",
 			NameAr:      "رحلات الأصدقاء",
 			Description: "Group trips perfect for friends - adventure, nightlife, shared experiences",
-			ImageURL:    "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTXRrGOt_cVkV4rlhQMvNUSNXTXDUZq0m1PWPuaeOa3rIyR-ub7nHtZZ4E&s=10",
-			IconURL:     "https://img.magnific.com/free-psd/friends-travel-icon-template_47987-44444.jpg",
+			ImageURL:    "https://picsum.photos/seed/tayara-promo-17/1600/600",
+			IconURL:     "https://picsum.photos/seed/tayara-promo-18/1600/600",
 			SortOrder:   6,
 			IsActive:    true,
 			CreatedAt:   now,

@@ -1578,6 +1578,41 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/booking/admin/documents/url": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Booking"
+                ],
+                "summary": "Admin mints a signed, expiring URL for any document (re-downloadable for review)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "booking|traveler",
+                        "name": "kind",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "document id",
+                        "name": "documentId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/booking/admin/force-cancel": {
             "post": {
                 "produces": [
@@ -1794,6 +1829,9 @@ const docTemplate = `{
                 }
             },
             "post": {
+                "consumes": [
+                    "multipart/form-data"
+                ],
                 "produces": [
                     "application/json"
                 ],
@@ -1803,13 +1841,51 @@ const docTemplate = `{
                 "summary": "User submits (or resubmits) traveler documents",
                 "parameters": [
                     {
-                        "description": "documents payload",
-                        "name": "data",
-                        "in": "body",
-                        "required": true,
+                        "type": "string",
+                        "description": "JSON {bookingId, documents:[{travelerId, documentTypeId}]}",
+                        "name": "payload",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "file",
+                        "description": "one file per document entry, in the same order",
+                        "name": "files",
+                        "in": "formData"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/request.SubmitDocumentsReq"
+                            "$ref": "#/definitions/response.Response"
                         }
+                    }
+                }
+            }
+        },
+        "/api/v1/booking/documents/url": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Booking"
+                ],
+                "summary": "Customer mints a signed, expiring, single-use URL for one of their documents",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "booking|traveler",
+                        "name": "kind",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "document id",
+                        "name": "documentId",
+                        "in": "query",
+                        "required": true
                     }
                 ],
                 "responses": {
@@ -1981,6 +2057,9 @@ const docTemplate = `{
         },
         "/api/v1/booking/manage/documents/upload": {
             "post": {
+                "consumes": [
+                    "multipart/form-data"
+                ],
                 "produces": [
                     "application/json"
                 ],
@@ -1990,13 +2069,60 @@ const docTemplate = `{
                 "summary": "Agent uploads a booking-level document (confirmation / issued ticket)",
                 "parameters": [
                     {
-                        "description": "document payload",
-                        "name": "data",
-                        "in": "body",
-                        "required": true,
+                        "type": "integer",
+                        "description": "booking id",
+                        "name": "bookingId",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "agent_confirmation|issued_ticket|kyc_file",
+                        "name": "docRole",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "file",
+                        "description": "document file",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/request.BookingDocumentReq"
+                            "$ref": "#/definitions/response.Response"
                         }
+                    }
+                }
+            }
+        },
+        "/api/v1/booking/manage/documents/url": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Booking"
+                ],
+                "summary": "Agent mints a signed, expiring, single-use URL for a document of their booking",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "booking|traveler",
+                        "name": "kind",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "document id",
+                        "name": "documentId",
+                        "in": "query",
+                        "required": true
                     }
                 ],
                 "responses": {
@@ -2307,6 +2433,102 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/request.PackageAdminStatusReq"
                         }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/catalog/custom-trip/countries": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Customer fetches the available destination countries",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/catalog/custom-trip/document-types": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Customer fetches the available document types",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/catalog/custom-trip/request": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Customer submits a custom-trip request from an agent template",
+                "parameters": [
+                    {
+                        "description": "request payload",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/request.CustomTripCustomerRequestReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/catalog/custom-trip/template": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Customer fetches the full custom-trip builder template for a destination country",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "destination country id",
+                        "name": "destinationCountryId",
+                        "in": "query",
+                        "required": true
                     }
                 ],
                 "responses": {
@@ -6972,6 +7194,12 @@ const docTemplate = `{
                 "summary": "Use id to query announcement",
                 "parameters": [
                     {
+                        "type": "integer",
+                        "description": "Primary key",
+                        "name": "ID",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "Content",
                         "name": "content",
@@ -7015,43 +7243,6 @@ const docTemplate = `{
                                     "properties": {
                                         "data": {
                                             "$ref": "#/definitions/model.Info"
-                                        },
-                                        "msg": {
-                                            "type": "string"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    }
-                }
-            }
-        },
-        "/info/getInfoDataSource": {
-            "get": {
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Info"
-                ],
-                "summary": "Get Info data source",
-                "responses": {
-                    "200": {
-                        "description": "Find success",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/response.Response"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "type": "object"
                                         },
                                         "msg": {
                                             "type": "string"
@@ -7250,6 +7441,10 @@ const docTemplate = `{
         "model.Info": {
             "type": "object",
             "properties": {
+                "ID": {
+                    "description": "Primary key",
+                    "type": "integer"
+                },
                 "attachments": {
                     "description": "Attachments",
                     "type": "array",
@@ -7658,29 +7853,6 @@ const docTemplate = `{
                 }
             }
         },
-        "request.BookingDocumentReq": {
-            "type": "object",
-            "required": [
-                "bookingId",
-                "docRole",
-                "fileUrl"
-            ],
-            "properties": {
-                "bookingId": {
-                    "type": "integer"
-                },
-                "docRole": {
-                    "description": "agent_confirmation|issued_ticket|kyc_file",
-                    "type": "string"
-                },
-                "fileUrl": {
-                    "type": "string"
-                },
-                "originalName": {
-                    "type": "string"
-                }
-            }
-        },
         "request.CancelBookingReq": {
             "type": "object",
             "properties": {
@@ -7957,6 +8129,51 @@ const docTemplate = `{
                         "trip",
                         "agency"
                     ]
+                }
+            }
+        },
+        "request.CustomTripCustomerRequestReq": {
+            "type": "object",
+            "required": [
+                "templateId"
+            ],
+            "properties": {
+                "destinationCountryId": {
+                    "type": "integer"
+                },
+                "endDate": {
+                    "description": "YYYY-MM-DD or RFC3339",
+                    "type": "string"
+                },
+                "estimatedCost": {
+                    "type": "integer"
+                },
+                "flightClass": {
+                    "type": "string"
+                },
+                "hotelLevel": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "selections": {
+                    "description": "activities, itinerary, extras",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/common.JSONMap"
+                        }
+                    ]
+                },
+                "startDate": {
+                    "description": "YYYY-MM-DD or RFC3339",
+                    "type": "string"
+                },
+                "templateId": {
+                    "type": "integer"
+                },
+                "travelersCount": {
+                    "type": "integer"
                 }
             }
         },
@@ -8905,24 +9122,6 @@ const docTemplate = `{
                 }
             }
         },
-        "request.SubmitDocumentsReq": {
-            "type": "object",
-            "required": [
-                "bookingId",
-                "documents"
-            ],
-            "properties": {
-                "bookingId": {
-                    "type": "integer"
-                },
-                "documents": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/request.TravelerDocReq"
-                    }
-                }
-            }
-        },
         "request.SubmitOfferReq": {
             "type": "object",
             "properties": {
@@ -9028,26 +9227,6 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "sortOrder": {
-                    "type": "integer"
-                }
-            }
-        },
-        "request.TravelerDocReq": {
-            "type": "object",
-            "properties": {
-                "documentTypeId": {
-                    "type": "integer"
-                },
-                "fileUrl": {
-                    "type": "string"
-                },
-                "mime": {
-                    "type": "string"
-                },
-                "originalName": {
-                    "type": "string"
-                },
-                "travelerId": {
                     "type": "integer"
                 }
             }

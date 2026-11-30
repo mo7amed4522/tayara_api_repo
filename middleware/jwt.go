@@ -50,8 +50,9 @@ func JWTAuth() gin.HandlerFunc {
 
 		// The logged-in user has been disabled by the administrator, need to invalidate the jwt of the user, this is relatively performance-intensive, if needed, please open it yourself
 		// The logic of the user being deleted needs to be optimized, this is relatively performance-intensive, if needed, please open it yourself
-		id, _ := strconv.Atoi(c.Request.Header.Get("x-user-id"))
-		if _, err := adminService.FindUserById(id); err != nil {
+		// Use the id from the verified claims, never a client-supplied header: the old
+		// header lookup let a caller choose which account was existence-checked.
+		if _, err := adminService.FindUserById(int(claims.BaseClaims.ID)); err != nil {
 			_ = jwtService.JsonInBlacklist(system.JwtBlacklist{Jwt: token})
 			response.FailWithDetailed(gin.H{"reload": true}, err.Error(), c)
 			c.Abort()

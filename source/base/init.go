@@ -56,6 +56,10 @@ func (g *geographyInit) InitializeData(ctx context.Context) (context.Context, er
 	if !ok || db == nil {
 		return ctx, system.ErrMissingDBContext
 	}
+	// Destination countries used by the demo catalog that the core base seed does not cover yet.
+	if err := seedMissingCountries(db); err != nil {
+		return ctx, err
+	}
 	// Countries referenced below must exist (seeded by service/base). If they are missing we
 	// still seed cities/nationalities and let GORM map countryId to whatever is present.
 	if err := seedCountryKeywords(db); err != nil {
@@ -71,6 +75,18 @@ func (g *geographyInit) InitializeData(ctx context.Context) (context.Context, er
 		return ctx, err
 	}
 	return ctx, nil
+}
+
+// seedMissingCountries inserts destination countries that service/base does not seed yet but the
+// demo catalog, ads and bookings reference (e.g. Maldives MV). Safe to re-run: existing codes are
+// left untouched, so a later core seed can take ownership of the row.
+func seedMissingCountries(db *gorm.DB) error {
+	rows := []basemodel.Country{
+		{Code: "MV", NameEn: "Maldives", NameAr: "\u0627\u0644\u0645\u0627\u0644\u062f\u064a\u0641", RequiresVisaFromUAE: false, IsActive: true,
+			Keywords: common.JSONMap{"keywords": []string{"Maldives", "MV", "Male", "Mal\u00e9", "MLE"}}},
+	}
+	return db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "code"}}, DoNothing: true}).
+		Create(&rows).Error
 }
 
 // countryByCode resolves the numeric ID of a country row (seeded by service/base).
@@ -269,6 +285,10 @@ func seedCities(db *gorm.DB) error {
 		{"GB", "Birmingham", []string{"Birmingham", "BHX"}},
 		{"GB", "Glasgow", []string{"Glasgow", "GLA"}},
 		{"FR", "Paris", []string{"Paris", "PAR", "CDG"}},
+
+		// Maldives
+		{"MV", "Mal\u00e9", []string{"Mal\u00e9", "Male", "MLE"}},
+		{"MV", "Maafushi", []string{"Maafushi"}},
 		{"FR", "Nice", []string{"Nice", "NCE"}},
 		{"FR", "Lyon", []string{"Lyon", "LYS"}},
 		{"FR", "Marseille", []string{"Marseille", "MRS"}},
@@ -413,8 +433,28 @@ func seedCities(db *gorm.DB) error {
 		})
 	}
 
-	return db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "name"}}, DoNothing: true}).
-		Create(&cities).Error
+	// base_city.name is indexed but not unique, so an ON CONFLICT (name) clause would be rejected
+	// by sqlite and silently rely on luck on MySQL. De-duplicate against existing rows instead.
+	var existing []string
+	if err := db.Model(&basemodel.City{}).Pluck("name", &existing).Error; err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(existing))
+	for _, n := range existing {
+		seen[n] = true
+	}
+	fresh := cities[:0]
+	for _, c := range cities {
+		if seen[c.Name] {
+			continue
+		}
+		seen[c.Name] = true
+		fresh = append(fresh, c)
+	}
+	if len(fresh) == 0 {
+		return nil
+	}
+	return db.Create(&fresh).Error
 }
 
 func seedNationalities(db *gorm.DB) error {
@@ -503,9 +543,29 @@ func seedNationalities(db *gorm.DB) error {
 		{Code: "KE", Name: "Kenyan", IsActive: true},
 		{Code: "NG", Name: "Nigerian", IsActive: true},
 		{Code: "ET", Name: "Ethiopian", IsActive: true},
+		{Code: "MV", Name: "Maldivian", IsActive: true},
 	}
-	return db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "code"}}, DoNothing: true}).
-		Create(&nationalities).Error
+	// base_nationality.code is not a unique column either, so filter in code.
+	var existing []string
+	if err := db.Model(&basemodel.Nationality{}).Pluck("code", &existing).Error; err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(existing))
+	for _, code := range existing {
+		seen[code] = true
+	}
+	fresh := nationalities[:0]
+	for _, n := range nationalities {
+		if seen[n.Code] {
+			continue
+		}
+		seen[n.Code] = true
+		fresh = append(fresh, n)
+	}
+	if len(fresh) == 0 {
+		return nil
+	}
+	return db.Create(&fresh).Error
 }
 
 func seedPackageCategories(db *gorm.DB) error {

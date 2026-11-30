@@ -19,6 +19,9 @@ type CustomTripTemplate struct {
 	VisaAddonsEnabled  bool           `json:"visaAddonsEnabled" form:"visaAddonsEnabled" gorm:"default:false;comment:Visa add-on enabled"`
 	PricingLogicHidden bool           `json:"pricingLogicHidden" form:"pricingLogicHidden" gorm:"default:true;comment:Only estimate shown to user"`
 	IsActive           bool           `json:"isActive" form:"isActive" gorm:"default:true;comment:Is active"`
+	// Relations (not serialized directly; the customer API projects them into response DTOs).
+	Countries           []CustomTripTemplateCountry    `json:"-" gorm:"foreignKey:TemplateID;references:ID"`
+	RequirementProfiles []CustomTripRequirementProfile `json:"-" gorm:"foreignKey:TemplateID;references:ID"`
 	global.GVA_MODEL
 }
 

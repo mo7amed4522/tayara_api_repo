@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -127,11 +126,8 @@ func getOperationUserID(c *gin.Context) int {
 		}
 	}
 
-	id, err := strconv.Atoi(c.Request.Header.Get("x-user-id"))
-	if err != nil {
-		return 0
-	}
-	return id
+	// No client-supplied header fallback: an unguarded request simply has no actor.
+	return 0
 }
 
 type responseBodyWriter struct {

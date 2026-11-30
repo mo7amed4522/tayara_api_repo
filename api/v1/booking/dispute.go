@@ -21,11 +21,16 @@ type DisputeApi struct{}
 func (DisputeApi) Create(c *gin.Context) {
 	raisedBy := "user"
 	var raiserID uint
-	if id := utils.GetBxUserID(c); id > 0 {
-		raiserID = id
-	} else if id := utils.GetAgentID(c); id > 0 {
-		raiserID = id
-		raisedBy = "agent"
+	// This handler is reachable by both actor domains, so it reads the full
+	// Principal (type + id) rather than a single typed id.
+	if p, ok := utils.GetPrincipal(c); ok {
+		switch p.Type {
+		case utils.PrincipalCustomer:
+			raiserID = p.ID
+		case utils.PrincipalAgent:
+			raiserID = p.ID
+			raisedBy = "agent"
+		}
 	}
 	if raiserID == 0 {
 		response.FailWithMessage("unauthorized", c)
@@ -72,7 +77,11 @@ func (DisputeApi) List(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/booking/admin/disputes/resolve [post]
 func (DisputeApi) Resolve(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req bkReq.ResolveDisputeReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)

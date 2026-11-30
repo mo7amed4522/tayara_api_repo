@@ -130,6 +130,10 @@ func (p *paymentInit) InitializeData(ctx context.Context) (context.Context, erro
 	if err := db.Create(&commissions).Error; err != nil {
 		return ctx, err
 	}
+	// Payments, refunds, payouts and commission records for every other captured/refunded booking.
+	if err := seedGeneratedPayments(db, now); err != nil {
+		return ctx, err
+	}
 	return ctx, nil
 }
 
@@ -147,8 +151,8 @@ func bookingRefByCode(db *gorm.DB, code string) bookingRef {
 	return b
 }
 func bookingID(db *gorm.DB, code string) uint    { return bookingRefByCode(db, code).ID }
-func bookingUser(db *gorm.DB, code string) uint   { return bookingRefByCode(db, code).UserID }
-func bookingAgent(db *gorm.DB, code string) uint  { return bookingRefByCode(db, code).AgentID }
+func bookingUser(db *gorm.DB, code string) uint  { return bookingRefByCode(db, code).UserID }
+func bookingAgent(db *gorm.DB, code string) uint { return bookingRefByCode(db, code).AgentID }
 
 func txByIntent(db *gorm.DB, intent string) uint {
 	var r struct{ ID uint }

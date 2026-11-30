@@ -25,7 +25,6 @@ func (r *info) Init(public *gin.RouterGroup, private *gin.RouterGroup) {
 	}
 	{
 		group := public.Group("info")
-		group.GET("getInfoDataSource", apiInfo.GetInfoDataSource) // Get announcement data source
-		group.GET("getInfoPublic", apiInfo.GetInfoPublic)         // Get announcement list
+		group.GET("getInfoPublic", apiInfo.GetInfoPublic) // Get announcement list
 	}
 }

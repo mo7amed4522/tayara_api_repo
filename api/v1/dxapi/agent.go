@@ -59,7 +59,11 @@ func (AgentApi) Login(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/agent/profile [get]
 func (AgentApi) GetProfile(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	agent, err := agentService.AgentServices.GetProfile(agentID)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -76,7 +80,11 @@ func (AgentApi) GetProfile(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/agent/change-password [post]
 func (AgentApi) ChangePassword(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var req dxapiReq.ChangeAgentPasswordReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -136,7 +144,11 @@ func (AgentApi) GetAdminDetail(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/agent/admin/approve [post]
 func (AgentApi) Approve(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req dxapiReq.AgentApproveReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -158,7 +170,11 @@ func (AgentApi) Approve(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/agent/admin/reject [post]
 func (AgentApi) Reject(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req dxapiReq.AgentRejectReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -180,7 +196,11 @@ func (AgentApi) Reject(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/agent/admin/suspend [post]
 func (AgentApi) Suspend(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req dxapiReq.AgentSuspendReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -202,7 +222,11 @@ func (AgentApi) Suspend(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/agent/admin/note [post]
 func (AgentApi) AddNote(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req dxapiReq.AgentNoteReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)

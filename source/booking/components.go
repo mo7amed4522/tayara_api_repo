@@ -4,6 +4,7 @@ import (
 	"time"
 
 	bookingmodel "github.com/mo7amed4522/tayara_api/model/booking"
+	"github.com/mo7amed4522/tayara_api/source/seedkit"
 	"gorm.io/gorm"
 )
 
@@ -78,7 +79,7 @@ func seedOrigTravelerDocs(db *gorm.DB) error {
 		docs = append(docs, bookingmodel.TravelerDocument{
 			BookingTravelerID: tr.ID,
 			DocumentTypeID:    docTypeID(db, "passport_copy"),
-			FileURL:           "https://files.tayara.test/orig/" + tr.FullName + "_passport.jpg",
+			FileURL:           seedkit.Image("orig-passport-" + tr.FullName),
 			OriginalName:      "passport.jpg", MIME: "image/jpeg",
 			DocStatus: "approved", ReviewNote: "OK", ReviewedBy: uintPtr(1),
 		})
@@ -238,8 +239,8 @@ func seedOrigBookingDocs(db *gorm.DB) error {
 		code, role, url, name, status string
 	}
 	rows := []row{
-		{"BK-2001", "issued_ticket", "https://files.tayara.test/orig/bk2001_tickets.pdf", "tickets.pdf", "verified"},
-		{"BK-2001", "voucher", "https://files.tayara.test/orig/bk2001_voucher.pdf", "voucher.pdf", "verified"},
+		{"BK-2001", "issued_ticket", "https://pdfobject.com/pdf/sample.pdf", "tickets.pdf", "verified"},
+		{"BK-2001", "voucher", "https://pdfobject.com/pdf/sample.pdf", "voucher.pdf", "verified"},
 	}
 	docs := []bookingmodel.BookingDocument{}
 	for _, r := range rows {

@@ -53,6 +53,14 @@ func (c *catalogInit) InitializeData(ctx context.Context) (context.Context, erro
 	if err := seedCustomTripTemplates(db); err != nil {
 		return ctx, err
 	}
+	if err := seedCustomTripBuilderMock(db); err != nil {
+		return ctx, err
+	}
+	// Extra packages + a complete child graph for every package (availability, hotels, activities,
+	// add-ons, required fields, document requirements, views, itinerary, highlights, inclusions).
+	if err := seedGeneratedCatalog(db); err != nil {
+		return ctx, err
+	}
 	return ctx, nil
 }
 
@@ -122,9 +130,9 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		// ── Existing six (kept) ──────────────────────────────────────────
 		{
 			PackageCode: "PK-1001", AgentID: agent, Type: "outbound",
-			Name: "Istanbul Highlights", CoverImageURL: "https://files.tayara.test/pk/istanbul.jpg",
+			Name: "Istanbul Highlights", CoverImageURL: "https://picsum.photos/seed/tayara-istanbul/1200/800",
 			Description:          "5 days in Istanbul: old city, Bosphorus cruise, culinary tour.",
-			GalleryImages:        common.JSONMap{"images": []string{"https://files.tayara.test/pk/ist1.jpg", "https://files.tayara.test/pk/ist2.jpg"}},
+			GalleryImages:        common.JSONMap{"images": []string{"https://picsum.photos/seed/tayara-ist1/1200/800", "https://picsum.photos/seed/tayara-ist2/1200/800"}},
 			DestinationCountryID: countryByCode(db, "TR"), CityID: uintPtrIfSet(cityIstanbul),
 			Location: "Istanbul", Category: "cultural",
 			DaysDuration: 5, AvailabilityType: "open_calendar", DisplayPrice: 320000, EstimatedPrice: 290000,
@@ -134,7 +142,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1002", AgentID: agent, Type: "inbound",
-			Name: "Dubai City Break", CoverImageURL: "https://files.tayara.test/pk/dubai.jpg",
+			Name: "Dubai City Break", CoverImageURL: "https://picsum.photos/seed/tayara-dubai/1200/800",
 			Description:          "3 nights in Dubai with Burj Khalifa, desert safari and mall tour.",
 			DestinationCountryID: countryByCode(db, "AE"), CityID: uintPtrIfSet(cityDubai),
 			Location: "Dubai", Category: "beach",
@@ -145,7 +153,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1003", AgentID: agent2, Type: "outbound",
-			Name: "Bali Adventure", CoverImageURL: "https://files.tayara.test/pk/bali.jpg",
+			Name: "Bali Adventure", CoverImageURL: "https://picsum.photos/seed/tayara-bali/1200/800",
 			Description:          "Surf, volcanoes and temples across Bali in 7 days.",
 			DestinationCountryID: countryByCode(db, "ID"), CityID: uintPtrIfSet(cityBali),
 			Location: "Bali", Category: "adventure",
@@ -154,7 +162,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1004", AgentID: agent, Type: "outbound",
-			Name: "Maldives Honeymoon", CoverImageURL: "https://files.tayara.test/pk/maldives.jpg",
+			Name: "Maldives Honeymoon", CoverImageURL: "https://picsum.photos/seed/tayara-maldives/1200/800",
 			Description:          "Private island villa with all-inclusive dining.",
 			DestinationCountryID: countryByCode(db, "MV"), CityID: uintPtrIfSet(cityMaldives),
 			Location: "Maldives", Category: "honeymoon",
@@ -163,7 +171,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1005", AgentID: agent, Type: "outbound",
-			Name: "Bangkok Explorer", CoverImageURL: "https://files.tayara.test/pk/bangkok.jpg",
+			Name: "Bangkok Explorer", CoverImageURL: "https://picsum.photos/seed/tayara-bangkok/1200/800",
 			Description:          "Temples, street food and night markets in Bangkok and Phuket.",
 			DestinationCountryID: countryByCode(db, "TH"), CityID: uintPtrIfSet(cityBangkok),
 			Location: "Bangkok", Category: "adventure",
@@ -173,7 +181,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1006", AgentID: agent, Type: "inbound",
-			Name: "Abu Dhabi Desert Safari", CoverImageURL: "https://files.tayara.test/pk/abudhabi.jpg",
+			Name: "Abu Dhabi Desert Safari", CoverImageURL: "https://picsum.photos/seed/tayara-abudhabi/1200/800",
 			Description:          "Desert camping, dune bashing and falconry in Abu Dhabi.",
 			DestinationCountryID: countryByCode(db, "AE"), CityID: uintPtrIfSet(cityAbuDhabi),
 			Location: "Abu Dhabi", Category: "adventure",
@@ -185,9 +193,9 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		// ── New packages ────────────────────────────────────────────────
 		{
 			PackageCode: "PK-1007", AgentID: agent2, Type: "outbound",
-			Name: "Paris Romance Escape", CoverImageURL: "https://files.tayara.test/pk/paris.jpg",
+			Name: "Paris Romance Escape", CoverImageURL: "https://picsum.photos/seed/tayara-paris/1200/800",
 			Description:          "4 nights in Paris: Seine cruise, Eiffel Tower, Montmartre walking tour.",
-			GalleryImages:        common.JSONMap{"images": []string{"https://files.tayara.test/pk/paris1.jpg", "https://files.tayara.test/pk/paris2.jpg"}},
+			GalleryImages:        common.JSONMap{"images": []string{"https://picsum.photos/seed/tayara-paris1/1200/800", "https://picsum.photos/seed/tayara-paris2/1200/800"}},
 			DestinationCountryID: countryByCode(db, "FR"), CityID: uintPtrIfSet(cityParis),
 			Location: "Paris", Category: "honeymoon",
 			DaysDuration: 4, AvailabilityType: "open_calendar", DisplayPrice: 620000, EstimatedPrice: 590000,
@@ -197,7 +205,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1008", AgentID: agent2, Type: "outbound",
-			Name: "London City & Theatre", CoverImageURL: "https://files.tayara.test/pk/london.jpg",
+			Name: "London City & Theatre", CoverImageURL: "https://picsum.photos/seed/tayara-london/1200/800",
 			Description:          "5 nights in London: West End show, Tower of London, Thames cruise.",
 			DestinationCountryID: countryByCode(db, "GB"), CityID: uintPtrIfSet(cityLondon),
 			Location: "London", Category: "cultural",
@@ -208,7 +216,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1009", AgentID: agent, Type: "outbound",
-			Name: "New York City Explorer", CoverImageURL: "https://files.tayara.test/pk/nyc.jpg",
+			Name: "New York City Explorer", CoverImageURL: "https://picsum.photos/seed/tayara-nyc/1200/800",
 			Description:          "6 days in NYC: Statue of Liberty, Times Square, Brooklyn food tour.",
 			DestinationCountryID: countryByCode(db, "US"), CityID: uintPtrIfSet(cityNYC),
 			Location: "New York", Category: "city_break",
@@ -219,7 +227,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1010", AgentID: agent, Type: "outbound",
-			Name: "Tokyo Discovery", CoverImageURL: "https://files.tayara.test/pk/tokyo.jpg",
+			Name: "Tokyo Discovery", CoverImageURL: "https://picsum.photos/seed/tayara-tokyo/1200/800",
 			Description:          "7 days in Tokyo & Kyoto: temples, sushi class, Mt. Fuji day trip.",
 			DestinationCountryID: countryByCode(db, "JP"), CityID: uintPtrIfSet(cityTokyo),
 			Location: "Tokyo", Category: "cultural",
@@ -230,7 +238,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1011", AgentID: agent2, Type: "outbound",
-			Name: "Antalya All-Inclusive", CoverImageURL: "https://files.tayara.test/pk/antalya.jpg",
+			Name: "Antalya All-Inclusive", CoverImageURL: "https://picsum.photos/seed/tayara-antalya/1200/800",
 			Description:          "5 nights all-inclusive resort on the Turkish Riviera.",
 			DestinationCountryID: countryByCode(db, "TR"), CityID: uintPtrIfSet(cityAntalya),
 			Location: "Antalya", Category: "beach",
@@ -241,7 +249,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1012", AgentID: agent, Type: "inbound",
-			Name: "Dubai Luxury Weekend", CoverImageURL: "https://files.tayara.test/pk/dubai-lux.jpg",
+			Name: "Dubai Luxury Weekend", CoverImageURL: "https://picsum.photos/seed/tayara-dubai-lux/1200/800",
 			Description:          "3 nights luxury: Burj Al Arab, private yacht, Michelin-star dining.",
 			DestinationCountryID: countryByCode(db, "AE"), CityID: uintPtrIfSet(cityDubai),
 			Location: "Dubai", Category: "luxury",
@@ -252,7 +260,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1013", AgentID: agent, Type: "outbound",
-			Name: "Egypt Nile Cruise", CoverImageURL: "https://files.tayara.test/pk/nile.jpg",
+			Name: "Egypt Nile Cruise", CoverImageURL: "https://picsum.photos/seed/tayara-nile/1200/800",
 			Description:          "5 days Nile cruise from Luxor to Aswan with Egyptologist guide.",
 			DestinationCountryID: countryByCode(db, "EG"), CityID: uintPtrIfSet(cityCairo),
 			Location: "Luxor", Category: "cultural",
@@ -263,7 +271,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1014", AgentID: agent, Type: "outbound",
-			Name: "Sharm El Sheikh Dive", CoverImageURL: "https://files.tayara.test/pk/sharm.jpg",
+			Name: "Sharm El Sheikh Dive", CoverImageURL: "https://picsum.photos/seed/tayara-sharm/1200/800",
 			Description:          "6 days Red Sea diving: Ras Mohammed, Thistlegorm wreck, Blue Hole.",
 			DestinationCountryID: countryByCode(db, "EG"), CityID: uintPtrIfSet(citySharm),
 			Location: "Sharm El Sheikh", Category: "adventure",
@@ -274,7 +282,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1015", AgentID: agent2, Type: "outbound",
-			Name: "Phuket Island Hop", CoverImageURL: "https://files.tayara.test/pk/phuket.jpg",
+			Name: "Phuket Island Hop", CoverImageURL: "https://picsum.photos/seed/tayara-phuket/1200/800",
 			Description:          "5 nights in Phuket: Phi Phi, James Bond Island, nightlife.",
 			DestinationCountryID: countryByCode(db, "TH"), CityID: uintPtrIfSet(cityPhuket),
 			Location: "Phuket", Category: "beach",
@@ -283,7 +291,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1016", AgentID: agent, Type: "outbound",
-			Name: "Umrah Package – 10 Days", CoverImageURL: "https://files.tayara.test/pk/umrah.jpg",
+			Name: "Umrah Package – 10 Days", CoverImageURL: "https://picsum.photos/seed/tayara-umrah/1200/800",
 			Description:          "10-day Umrah: Makkah, Madinah, guided ziyarat, visa included.",
 			DestinationCountryID: countryByCode(db, "SA"),
 			Location:             "Makkah", Category: "religious",
@@ -294,7 +302,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1017", AgentID: agent2, Type: "outbound",
-			Name: "Swiss Alps Winter", CoverImageURL: "https://files.tayara.test/pk/swiss.jpg",
+			Name: "Swiss Alps Winter", CoverImageURL: "https://picsum.photos/seed/tayara-swiss/1200/800",
 			Description:          "6 days in Zermatt & Interlaken: skiing, Jungfraujoch, glacier express.",
 			DestinationCountryID: countryByCode(db, "CH"), CityID: uintPtrIfSet(cityZurich),
 			Location: "Zermatt", Category: "ski",
@@ -305,7 +313,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1018", AgentID: agent, Type: "inbound",
-			Name: "Ras Al Khaimah Wellness Retreat", CoverImageURL: "https://files.tayara.test/pk/rak.jpg",
+			Name: "Ras Al Khaimah Wellness Retreat", CoverImageURL: "https://picsum.photos/seed/tayara-rak/1200/800",
 			Description:          "4 nights wellness: yoga, spa, mountain hikes in RAK.",
 			DestinationCountryID: countryByCode(db, "AE"), CityID: uintPtrIfSet(cityRAK),
 			Location: "Ras Al Khaimah", Category: "wellness",
@@ -314,7 +322,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1019", AgentID: agent, Type: "outbound",
-			Name: "Kenya Safari & Beach", CoverImageURL: "https://files.tayara.test/pk/kenya.jpg",
+			Name: "Kenya Safari & Beach", CoverImageURL: "https://picsum.photos/seed/tayara-kenya/1200/800",
 			Description:          "8 days: Masai Mara safari, Diani beach, wildlife photography.",
 			DestinationCountryID: countryByCode(db, "KE"),
 			Location:             "Masai Mara", Category: "safari",
@@ -325,7 +333,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1020", AgentID: agent2, Type: "outbound",
-			Name: "Mediterranean Cruise", CoverImageURL: "https://files.tayara.test/pk/cruise.jpg",
+			Name: "Mediterranean Cruise", CoverImageURL: "https://picsum.photos/seed/tayara-cruise/1200/800",
 			Description:          "7-night cruise from Barcelona: Rome, Naples, Santorini, Mykonos.",
 			DestinationCountryID: countryByCode(db, "ES"),
 			Location:             "Barcelona", Category: "cruise",
@@ -336,7 +344,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1021", AgentID: agent, Type: "outbound",
-			Name: "Azerbaijan Discovery", CoverImageURL: "https://files.tayara.test/pk/baku.jpg",
+			Name: "Azerbaijan Discovery", CoverImageURL: "https://picsum.photos/seed/tayara-baku/1200/800",
 			Description:          "5 days in Baku & Gabala: Old City, mud volcanoes, Caucasus.",
 			DestinationCountryID: countryByCode(db, "AZ"),
 			Location:             "Baku", Category: "cultural",
@@ -345,7 +353,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1022", AgentID: agent2, Type: "outbound",
-			Name: "Georgia Family Adventure", CoverImageURL: "https://files.tayara.test/pk/georgia.jpg",
+			Name: "Georgia Family Adventure", CoverImageURL: "https://picsum.photos/seed/tayara-georgia/1200/800",
 			Description:          "6 days in Tbilisi, Kazbegi, Batumi — family friendly.",
 			DestinationCountryID: countryByCode(db, "GE"),
 			Location:             "Tbilisi", Category: "family",
@@ -354,7 +362,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1023", AgentID: agent, Type: "outbound",
-			Name: "Maldives Family Resort", CoverImageURL: "https://files.tayara.test/pk/maldives-fam.jpg",
+			Name: "Maldives Family Resort", CoverImageURL: "https://picsum.photos/seed/tayara-maldives-fam/1200/800",
 			Description:          "5 nights family-friendly Maldives resort with kids club.",
 			DestinationCountryID: countryByCode(db, "MV"),
 			Location:             "Maldives", Category: "family",
@@ -365,7 +373,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1024", AgentID: agent, Type: "outbound",
-			Name: "Moscow & St Petersburg", CoverImageURL: "https://files.tayara.test/pk/russia.jpg",
+			Name: "Moscow & St Petersburg", CoverImageURL: "https://picsum.photos/seed/tayara-russia/1200/800",
 			Description:          "7 days: Red Square, Hermitage, Peterhof, metro tour.",
 			DestinationCountryID: countryByCode(db, "RU"),
 			Location:             "Moscow", Category: "cultural",
@@ -375,7 +383,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1025", AgentID: agent2, Type: "outbound",
-			Name: "Spain & Portugal Grand Tour", CoverImageURL: "https://files.tayara.test/pk/iberia.jpg",
+			Name: "Spain & Portugal Grand Tour", CoverImageURL: "https://picsum.photos/seed/tayara-iberia/1200/800",
 			Description:          "10 days across Madrid, Barcelona, Lisbon, Porto.",
 			DestinationCountryID: countryByCode(db, "ES"),
 			Location:             "Madrid", Category: "cultural",
@@ -386,7 +394,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1026", AgentID: agent, Type: "inbound",
-			Name: "Sharjah Cultural Tour", CoverImageURL: "https://files.tayara.test/pk/sharjah.jpg",
+			Name: "Sharjah Cultural Tour", CoverImageURL: "https://picsum.photos/seed/tayara-sharjah/1200/800",
 			Description:          "2 nights: Sharjah Museum, Heritage Area, desert sunset.",
 			DestinationCountryID: countryByCode(db, "AE"), CityID: uintPtrIfSet(citySharjah),
 			Location: "Sharjah", Category: "cultural",
@@ -397,7 +405,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1027", AgentID: agent2, Type: "outbound",
-			Name: "Maldives Honeymoon Deluxe", CoverImageURL: "https://files.tayara.test/pk/maldives-dlx.jpg",
+			Name: "Maldives Honeymoon Deluxe", CoverImageURL: "https://picsum.photos/seed/tayara-maldives-dlx/1200/800",
 			Description:          "7 nights overwater villa with private plunge pool and butler.",
 			DestinationCountryID: countryByCode(db, "MV"),
 			Location:             "Maldives", Category: "honeymoon",
@@ -408,7 +416,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1028", AgentID: agent, Type: "outbound",
-			Name: "Thailand Island Hopper", CoverImageURL: "https://files.tayara.test/pk/thailand-hop.jpg",
+			Name: "Thailand Island Hopper", CoverImageURL: "https://picsum.photos/seed/tayara-thailand-hop/1200/800",
 			Description:          "8 days: Bangkok, Koh Samui, Koh Phangan, Krabi.",
 			DestinationCountryID: countryByCode(db, "TH"), CityID: uintPtrIfSet(cityBangkok),
 			Location: "Bangkok", Category: "beach",
@@ -419,7 +427,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1029", AgentID: agent2, Type: "outbound",
-			Name: "Paris & Amsterdam", CoverImageURL: "https://files.tayara.test/pk/paris-ams.jpg",
+			Name: "Paris & Amsterdam", CoverImageURL: "https://picsum.photos/seed/tayara-paris-ams/1200/800",
 			Description:          "7 days across Paris and Amsterdam with canal cruise.",
 			DestinationCountryID: countryByCode(db, "FR"),
 			Location:             "Paris", Category: "city_break",
@@ -428,7 +436,7 @@ func seedPackages(db *gorm.DB) ([]catmodel.Package, error) {
 		},
 		{
 			PackageCode: "PK-1030", AgentID: agent, Type: "outbound",
-			Name: "Jordan Petra & Wadi Rum", CoverImageURL: "https://files.tayara.test/pk/jordan.jpg",
+			Name: "Jordan Petra & Wadi Rum", CoverImageURL: "https://picsum.photos/seed/tayara-jordan/1200/800",
 			Description:          "5 days: Amman, Petra, Wadi Rum desert camp, Dead Sea.",
 			DestinationCountryID: countryByCode(db, "JO"), CityID: uintPtrIfSet(cityAmman),
 			Location: "Amman", Category: "adventure",
@@ -1111,6 +1119,111 @@ func seedCustomTripTemplates(db *gorm.DB) error {
 		{TemplateID: second, CountryID: countryByCode(db, "FR"), DocumentTypeID: docTypeID(db, "travel_insurance"), TravelerField: "travel_insurance", IsRequired: true, Phase: "before"},
 	}
 	return db.Create(&profiles).Error
+}
+
+// seedCustomTripBuilderMock seeds the data behind the customer custom-trip builder cards: activity
+// images/prices, hotel prices per star level and the optional add-ons. Everything is attached to
+// the agent's own active packages so the public template endpoint only ever serves that agent's
+// publicly visible (active) catalog data; the service keeps static fallbacks only for options no
+// seeded row covers.
+func seedCustomTripBuilderMock(db *gorm.DB) error {
+	id := func(code string) uint { return packageIDByCode(db, code) }
+
+	activities := []catmodel.PackageActivity{
+		// Agent 1 — religious destinations (SA / JO), keys: pilgrimage, city
+		{PackageID: id("PK-1016"), Title: "Pilgrimage Tour to Makkah", ImageURL: "https://picsum.photos/seed/tayara-pilgrimage/1200/800", EstimatedCost: 9500, SortOrder: 10},
+		{PackageID: id("PK-1016"), Title: "City Tour of Jeddah", ImageURL: "https://picsum.photos/seed/tayara-jeddah-city/1200/800", EstimatedCost: 7500, SortOrder: 11},
+		{PackageID: id("PK-1030"), Title: "Pilgrimage to Mount Nebo", ImageURL: "https://picsum.photos/seed/tayara-mount-nebo/1200/800", EstimatedCost: 5500, SortOrder: 10},
+		{PackageID: id("PK-1030"), Title: "Amman City Tour", ImageURL: "https://picsum.photos/seed/tayara-amman-city/1200/800", EstimatedCost: 6500, SortOrder: 11},
+
+		// Agent 1 — Middle East (AE), keys: desert, city, sea
+		{PackageID: id("PK-1002"), Title: "Dubai City Tour", ImageURL: "https://picsum.photos/seed/tayara-dubai-city/1200/800", EstimatedCost: 6500, SortOrder: 10},
+		{PackageID: id("PK-1002"), Title: "Dubai Desert Safari", ImageURL: "https://picsum.photos/seed/tayara-desert/1200/800", EstimatedCost: 12000, SortOrder: 11},
+		{PackageID: id("PK-1002"), Title: "Dubai Sea Cruise", ImageURL: "https://picsum.photos/seed/tayara-sea-cruise/1200/800", EstimatedCost: 8500, SortOrder: 12},
+
+		// Agent 1 — Europe (TR), keys: culture, food, nature
+		{PackageID: id("PK-1001"), Title: "Istanbul Culture Walk", ImageURL: "https://picsum.photos/seed/tayara-istanbul-culture/1200/800", EstimatedCost: 5500, SortOrder: 10},
+		{PackageID: id("PK-1001"), Title: "Turkish Food Tour", ImageURL: "https://picsum.photos/seed/tayara-turkish-food/1200/800", EstimatedCost: 4500, SortOrder: 11},
+		{PackageID: id("PK-1001"), Title: "Cappadocia Nature Tour", ImageURL: "https://picsum.photos/seed/tayara-cappadocia/1200/800", EstimatedCost: 12000, SortOrder: 12},
+
+		// Agent 1 — Asia (TH / JP), keys: culture, beach, food, nature
+		{PackageID: id("PK-1028"), Title: "Bangkok Culture Tour", ImageURL: "https://picsum.photos/seed/tayara-bangkok-culture/1200/800", EstimatedCost: 5000, SortOrder: 10},
+		{PackageID: id("PK-1028"), Title: "Thai Street Food Tour", ImageURL: "https://picsum.photos/seed/tayara-thai-food/1200/800", EstimatedCost: 4000, SortOrder: 11},
+		{PackageID: id("PK-1028"), Title: "Krabi Beach Day", ImageURL: "https://picsum.photos/seed/tayara-krabi-beach/1200/800", EstimatedCost: 8000, SortOrder: 12},
+		{PackageID: id("PK-1010"), Title: "Tokyo Culture Walk", ImageURL: "https://picsum.photos/seed/tayara-tokyo-culture/1200/800", EstimatedCost: 6000, SortOrder: 10},
+		{PackageID: id("PK-1010"), Title: "Sushi Food Tour", ImageURL: "https://picsum.photos/seed/tayara-sushi-food/1200/800", EstimatedCost: 7000, SortOrder: 11},
+		{PackageID: id("PK-1010"), Title: "Mt. Fuji Nature Day", ImageURL: "https://picsum.photos/seed/tayara-fuji-nature/1200/800", EstimatedCost: 15000, SortOrder: 12},
+
+		// Agent 2 — honeymoon destinations (MV), keys: romance, beach, spa
+		{PackageID: id("PK-1027"), Title: "Romance Sunset Cruise", ImageURL: "https://picsum.photos/seed/tayara-romance-cruise/1200/800", EstimatedCost: 12000, SortOrder: 10},
+		{PackageID: id("PK-1027"), Title: "Maldives Beach Day", ImageURL: "https://picsum.photos/seed/tayara-maldives-beach/1200/800", EstimatedCost: 9000, SortOrder: 11},
+		{PackageID: id("PK-1027"), Title: "Overwater Spa Retreat", ImageURL: "https://picsum.photos/seed/tayara-spa-retreat/1200/800", EstimatedCost: 15000, SortOrder: 12},
+
+		// Agent 2 — Europe (FR / GB), keys: culture, food, nature
+		{PackageID: id("PK-1007"), Title: "Paris Culture Walk", ImageURL: "https://picsum.photos/seed/tayara-paris-culture/1200/800", EstimatedCost: 6000, SortOrder: 10},
+		{PackageID: id("PK-1007"), Title: "French Food Tasting", ImageURL: "https://picsum.photos/seed/tayara-french-food/1200/800", EstimatedCost: 7500, SortOrder: 11},
+		{PackageID: id("PK-1008"), Title: "London Culture Tour", ImageURL: "https://picsum.photos/seed/tayara-london-culture/1200/800", EstimatedCost: 7000, SortOrder: 10},
+		{PackageID: id("PK-1008"), Title: "London Food Market Tour", ImageURL: "https://picsum.photos/seed/tayara-london-food/1200/800", EstimatedCost: 5500, SortOrder: 11},
+	}
+	filtered := activities[:0]
+	for _, a := range activities {
+		if a.PackageID != 0 {
+			filtered = append(filtered, a)
+		}
+	}
+	if err := db.Create(&filtered).Error; err != nil {
+		return err
+	}
+
+	// Hotel options per star level (price per night in fils) for the same demo packages.
+	hotels := []catmodel.PackageHotel{
+		{PackageID: id("PK-1016"), HotelStars: 3, RoomType: "double", OptionName: "Makkah 3-Star Hotel", PricePerNightEst: 15000, Nights: 9, SortOrder: 10},
+		{PackageID: id("PK-1016"), HotelStars: 4, RoomType: "double", OptionName: "Makkah 4-Star Hotel", PricePerNightEst: 22000, Nights: 9, SortOrder: 11},
+		{PackageID: id("PK-1030"), HotelStars: 3, RoomType: "double", OptionName: "Amman 3-Star Hotel", PricePerNightEst: 12000, Nights: 4, SortOrder: 10},
+		{PackageID: id("PK-1030"), HotelStars: 5, RoomType: "double", OptionName: "Amman 5-Star Hotel", PricePerNightEst: 30000, Nights: 4, SortOrder: 11},
+		{PackageID: id("PK-1002"), HotelStars: 3, RoomType: "double", OptionName: "Deira 3-Star Hotel", PricePerNightEst: 15000, Nights: 3, SortOrder: 10},
+		{PackageID: id("PK-1002"), HotelStars: 4, RoomType: "double", OptionName: "Marina 4-Star Hotel", PricePerNightEst: 22000, Nights: 3, SortOrder: 11},
+		{PackageID: id("PK-1001"), HotelStars: 3, RoomType: "double", OptionName: "Sultanahmet 3-Star Hotel", PricePerNightEst: 12000, Nights: 4, SortOrder: 10},
+		{PackageID: id("PK-1028"), HotelStars: 3, RoomType: "double", OptionName: "Bangkok 3-Star Hotel", PricePerNightEst: 10000, Nights: 7, SortOrder: 10},
+		{PackageID: id("PK-1028"), HotelStars: 4, RoomType: "double", OptionName: "Bangkok 4-Star Hotel", PricePerNightEst: 16000, Nights: 7, SortOrder: 11},
+		{PackageID: id("PK-1028"), HotelStars: 5, RoomType: "double", OptionName: "Bangkok 5-Star Hotel", PricePerNightEst: 26000, Nights: 7, SortOrder: 12},
+		{PackageID: id("PK-1010"), HotelStars: 3, RoomType: "double", OptionName: "Tokyo 3-Star Hotel", PricePerNightEst: 14000, Nights: 6, SortOrder: 10},
+		{PackageID: id("PK-1010"), HotelStars: 4, RoomType: "double", OptionName: "Tokyo 4-Star Hotel", PricePerNightEst: 22000, Nights: 6, SortOrder: 11},
+		{PackageID: id("PK-1010"), HotelStars: 5, RoomType: "double", OptionName: "Tokyo 5-Star Hotel", PricePerNightEst: 38000, Nights: 6, SortOrder: 12},
+		{PackageID: id("PK-1027"), HotelStars: 4, RoomType: "villa", OptionName: "Beach Villa", PricePerNightEst: 45000, Nights: 6, SortOrder: 10},
+		{PackageID: id("PK-1027"), HotelStars: 5, RoomType: "villa", OptionName: "Overwater Villa", PricePerNightEst: 80000, Nights: 6, SortOrder: 11},
+		{PackageID: id("PK-1007"), HotelStars: 3, RoomType: "double", OptionName: "Paris 3-Star Hotel", PricePerNightEst: 18000, Nights: 3, SortOrder: 10},
+		{PackageID: id("PK-1007"), HotelStars: 4, RoomType: "double", OptionName: "Paris 4-Star Hotel", PricePerNightEst: 26000, Nights: 3, SortOrder: 11},
+		{PackageID: id("PK-1008"), HotelStars: 3, RoomType: "double", OptionName: "London 3-Star Hotel", PricePerNightEst: 17000, Nights: 4, SortOrder: 10},
+		{PackageID: id("PK-1008"), HotelStars: 5, RoomType: "double", OptionName: "London 5-Star Hotel", PricePerNightEst: 42000, Nights: 4, SortOrder: 11},
+	}
+	filteredHotels := hotels[:0]
+	for _, h := range hotels {
+		if h.PackageID != 0 {
+			filteredHotels = append(filteredHotels, h)
+		}
+	}
+	if err := db.Create(&filteredHotels).Error; err != nil {
+		return err
+	}
+
+	// Optional add-ons shown on the builder's review step.
+	addons := []catmodel.PackageAddon{}
+	for _, code := range []string{"PK-1016", "PK-1030", "PK-1002", "PK-1001", "PK-1028", "PK-1010", "PK-1027", "PK-1007", "PK-1008"} {
+		pkgID := id(code)
+		if pkgID == 0 {
+			continue
+		}
+		addons = append(addons,
+			catmodel.PackageAddon{PackageID: pkgID, AddonType: "airport_transfer", EstimatedPrice: 3500, PriceModel: "fixed", Active: true},
+			catmodel.PackageAddon{PackageID: pkgID, AddonType: "travel_insurance", EstimatedPrice: 4900, PriceModel: "per_traveler", Active: true},
+			catmodel.PackageAddon{PackageID: pkgID, AddonType: "car_rental", EstimatedPrice: 8900, PriceModel: "fixed", Active: true},
+		)
+	}
+	if len(addons) == 0 {
+		return nil
+	}
+	return db.Create(&addons).Error
 }
 
 // small helpers (package-scoped)

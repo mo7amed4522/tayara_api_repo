@@ -20,8 +20,8 @@ type PaymentApi struct{}
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/payment [post]
 func (PaymentApi) CreatePayment(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
-	if userID == 0 {
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
 		response.FailWithMessage("unauthorized user", c)
 		return
 	}
@@ -46,7 +46,11 @@ func (PaymentApi) CreatePayment(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/payment/capture [post]
 func (PaymentApi) Capture(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req paymentReq.CaptureReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -68,7 +72,11 @@ func (PaymentApi) Capture(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/payment/refund [post]
 func (PaymentApi) Refund(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req paymentReq.RefundReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)

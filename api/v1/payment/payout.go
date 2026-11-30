@@ -2,6 +2,7 @@ package payment
 
 import (
 	"context"
+	"errors"
 
 	"github.com/gin-gonic/gin"
 	"github.com/mo7amed4522/tayara_api/model/common/response"
@@ -34,7 +35,11 @@ func (PayoutApi) PreparePayouts(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/payment/payouts/pay [post]
 func (PayoutApi) PayAgent(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req paymentReq.PayAgentReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -58,8 +63,14 @@ func (PayoutApi) PayAgent(c *gin.Context) {
 func (PayoutApi) ListAdminPayouts(c *gin.Context) {
 	var req paymentReq.PayoutPageReq
 	_ = c.ShouldBindQuery(&req)
-	list, total, totalPage, err := paymentService.PaymentServices.ListPayouts(0, req)
+	// ceo + finance are the Casbin roles allowed on this route; both see every
+	// payout, so the handler opts into ScopeAll explicitly.
+	list, total, totalPage, err := paymentService.PaymentServices.ListPayouts(utils.ScopeForAll(), req)
 	if err != nil {
+		if errors.Is(err, utils.ErrUnscopedRead) {
+			response.FailWithError(response.ForbiddenErr("forbidden: unscoped request"), c)
+			return
+		}
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
@@ -74,11 +85,19 @@ func (PayoutApi) ListAdminPayouts(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/payment/payouts/manage [get]
 func (PayoutApi) ListAgentPayouts(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	scope, ok := utils.ScopeFromContext(c)
+	if !ok || scope.Kind != utils.ScopeAgent {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var req paymentReq.PayoutPageReq
 	_ = c.ShouldBindQuery(&req)
-	list, total, totalPage, err := paymentService.PaymentServices.ListPayouts(agentID, req)
+	list, total, totalPage, err := paymentService.PaymentServices.ListPayouts(scope, req)
 	if err != nil {
+		if errors.Is(err, utils.ErrUnscopedRead) {
+			response.FailWithError(response.ForbiddenErr("forbidden: unscoped request"), c)
+			return
+		}
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
@@ -92,7 +111,11 @@ func (PayoutApi) ListAgentPayouts(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/payment/payouts/earnings [get]
 func (PayoutApi) AgentEarnings(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	out, err := paymentService.PaymentServices.AgentEarnings(agentID)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)

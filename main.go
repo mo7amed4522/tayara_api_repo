@@ -36,6 +36,9 @@ func main() {
 	if err := validateJWTSigningKey(); err != nil {
 		panic(err)
 	}
+	// Fail closed when AES_KEY is missing or the wrong length: the process must not
+	// start with a placeholder or empty AES key.
+	utils.MustLoadAESKey()
 	initialize.Firebase()
 	global.GVA_DB = initialize.Gorm() // Initialize MySQL for Tayara project
 	initialize.Timer()                // Initialize cron
@@ -60,18 +63,29 @@ func main() {
 }
 
 // validateJWTSigningKey rejects weak/known-default JWT signing keys outside local dev.
+// It covers all three token families: the admin key plus the customer and agent keys
+// introduced by PH1-2. An unset per-domain key would silently fall back to an empty
+// HMAC secret, so it must stop the boot outside local dev.
 func validateJWTSigningKey() error {
-	key := global.GVA_CONFIG.JWT.SigningKey
-	weak := len(key) < 32
-	env := global.GVA_CONFIG.System.Env
-	if env == "" || env == "local" || env == "debug" {
-		if weak {
-			global.GVA_LOG.Warn("JWT signing key is weak (%d chars); set a key >= 32 chars in production", zap.Int("length", len(key)))
-		}
-		return nil
+	keys := []struct {
+		name  string
+		value string
+	}{
+		{"JWT signing key", global.GVA_CONFIG.JWT.SigningKey},
+		{"JWT customer signing key", global.GVA_CONFIG.JWT.CustomerSigningKey},
+		{"JWT agent signing key", global.GVA_CONFIG.JWT.AgentSigningKey},
 	}
-	if weak {
-		return fmt.Errorf("JWT signing key is too weak (%d chars): configure a key >= 32 chars for production", len(key))
+	env := global.GVA_CONFIG.System.Env
+	local := env == "" || env == "local" || env == "debug"
+	for _, k := range keys {
+		if len(k.value) >= 32 {
+			continue
+		}
+		if local {
+			global.GVA_LOG.Warn(k.name+" is weak (%d chars); set a key >= 32 chars in production", zap.Int("length", len(k.value)))
+			continue
+		}
+		return fmt.Errorf("%s is too weak (%d chars): configure a key >= 32 chars for production", k.name, len(k.value))
 	}
 	return nil
 }

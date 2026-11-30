@@ -121,9 +121,9 @@ func (ExploreApi) GetExploreTopicPackages(c *gin.Context) {
 //	@Success	200			{object}	response.Response
 //	@Router		/api/v1/agent/explore/topics [get]
 func (ExploreApi) AgentGetMyTopics(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
-	if agentID == 0 {
-		response.FailWithMessage("unauthorized", c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
 		return
 	}
 
@@ -160,9 +160,9 @@ func (ExploreApi) AgentGetMyTopics(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/agent/explore/packages/:id/topics [post]
 func (ExploreApi) AgentAddPackageToTopics(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
-	if agentID == 0 {
-		response.FailWithMessage("unauthorized", c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
 		return
 	}
 
@@ -194,9 +194,9 @@ func (ExploreApi) AgentAddPackageToTopics(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/agent/explore/packages/:id/topics/:topicId [delete]
 func (ExploreApi) AgentRemovePackageFromTopic(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
-	if agentID == 0 {
-		response.FailWithMessage("unauthorized", c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
 		return
 	}
 
@@ -224,9 +224,9 @@ func (ExploreApi) AgentRemovePackageFromTopic(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/agent/explore/packages/:id/topics [get]
 func (ExploreApi) AgentGetPackageTopics(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
-	if agentID == 0 {
-		response.FailWithMessage("unauthorized", c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
 		return
 	}
 

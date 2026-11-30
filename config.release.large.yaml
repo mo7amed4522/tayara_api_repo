@@ -9,6 +9,8 @@
 # jwt configuration
 jwt:
     signing-key: ${JWT_SIGNING_KEY:-tayara-prod}
+    customer-signing-key: ${JWT_CUSTOMER_SIGNING_KEY}
+    agent-signing-key: ${JWT_AGENT_SIGNING_KEY}
     expires-time: 7d
     buffer-time: 5h
     issuer: tayara-api

@@ -66,7 +66,7 @@ func (s *UserServices) Login(req bxapiReq.UserLoginReq) (*bxapiResp.UserLoginRes
 	if user.Status != constants.UserStatusActive {
 		return nil, errors.New("account is blocked")
 	}
-	token, claims, err := utils.LoginTokenWithAuthority(&user, constants.AuthorityUser)
+	token, claims, err := utils.LoginCustomerToken(&user)
 	if err != nil {
 		return nil, err
 	}

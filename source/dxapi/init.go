@@ -55,6 +55,11 @@ func (a *agentInit) InitializeData(ctx context.Context) (context.Context, error)
 	if err := seedAgentNotes(db, agents); err != nil {
 		return ctx, err
 	}
+	// 42 more agents plus verification documents/notes for every agent, so moderation filters
+	// (status, plan, city) have enough rows.
+	if err := seedGeneratedAgents(db); err != nil {
+		return ctx, err
+	}
 	return ctx, nil
 }
 
@@ -115,8 +120,8 @@ func seedAgents(db *gorm.DB) ([]dxmodel.DxAgentProfile, error) {
 			CompanyName:      "Desert Safari Dubai",
 			Password:         password,
 			ResponsibleName:  "Khalid Al Mansouri",
-			HeaderImg:        "https://files.tayara.test/agents/desert-safari.png",
-			BackgroundImage:  "https://files.tayara.test/agents/desert-safari-bg.jpg",
+			HeaderImg:        "https://picsum.photos/seed/tayara-desert-safari/400/400",
+			BackgroundImage:  "https://picsum.photos/seed/tayara-desert-safari-bg/1200/800",
 			PhoneCountryCode: "+971", Phone: "0551010101",
 			BusinessEmail: "hello@desertsafari.ae",
 			CountryID:     countryIDByCode(db, "AE"),
@@ -141,8 +146,8 @@ func seedAgents(db *gorm.DB) ([]dxmodel.DxAgentProfile, error) {
 			CompanyName:      "Luxury Travel Co",
 			Password:         password,
 			ResponsibleName:  "Sara Al Noori",
-			HeaderImg:        "https://files.tayara.test/agents/luxury-travel.png",
-			BackgroundImage:  "https://files.tayara.test/agents/luxury-travel-bg.jpg",
+			HeaderImg:        "https://picsum.photos/seed/tayara-luxury-travel/400/400",
+			BackgroundImage:  "https://picsum.photos/seed/tayara-luxury-travel-bg/1200/800",
 			PhoneCountryCode: "+971", Phone: "0552020202",
 			BusinessEmail: "book@luxurytravel.ae",
 			CountryID:     countryIDByCode(db, "AE"),
@@ -167,8 +172,8 @@ func seedAgents(db *gorm.DB) ([]dxmodel.DxAgentProfile, error) {
 			CompanyName:      "Skyline Tours",
 			Password:         password,
 			ResponsibleName:  "Mohammed Eid",
-			HeaderImg:        "https://files.tayara.test/agents/skyline.png",
-			BackgroundImage:  "https://files.tayara.test/agents/skyline-bg.jpg",
+			HeaderImg:        "https://picsum.photos/seed/tayara-skyline/400/400",
+			BackgroundImage:  "https://picsum.photos/seed/tayara-skyline-bg/1200/800",
 			PhoneCountryCode: "+971", Phone: "0553030303",
 			BusinessEmail: "info@skyline.ae",
 			CountryID:     countryIDByCode(db, "AE"),
@@ -189,8 +194,8 @@ func seedAgents(db *gorm.DB) ([]dxmodel.DxAgentProfile, error) {
 			CompanyName:      "Ocean Voyages",
 			Password:         password,
 			ResponsibleName:  "Nadia Haddad",
-			HeaderImg:        "https://files.tayara.test/agents/ocean.png",
-			BackgroundImage:  "https://files.tayara.test/agents/ocean-bg.jpg",
+			HeaderImg:        "https://picsum.photos/seed/tayara-ocean/400/400",
+			BackgroundImage:  "https://picsum.photos/seed/tayara-ocean-bg/1200/800",
 			PhoneCountryCode: "+971", Phone: "0554040404",
 			BusinessEmail: "support@ocean.ae",
 			CountryID:     countryIDByCode(db, "AE"),
@@ -214,8 +219,8 @@ func seedAgents(db *gorm.DB) ([]dxmodel.DxAgentProfile, error) {
 			CompanyName:      "Global Getaways",
 			Password:         password,
 			ResponsibleName:  "Tariq Bashir",
-			HeaderImg:        "https://files.tayara.test/agents/global.png",
-			BackgroundImage:  "https://files.tayara.test/agents/global-bg.jpg",
+			HeaderImg:        "https://picsum.photos/seed/tayara-global/400/400",
+			BackgroundImage:  "https://picsum.photos/seed/tayara-global-bg/1200/800",
 			PhoneCountryCode: "+971", Phone: "0555050505",
 			BusinessEmail: "sales@globalgetaways.ae",
 			CountryID:     countryIDByCode(db, "AE"),
@@ -235,8 +240,8 @@ func seedAgents(db *gorm.DB) ([]dxmodel.DxAgentProfile, error) {
 			CompanyName:      "Emirates Travel Group",
 			Password:         password,
 			ResponsibleName:  "Aisha Rahman",
-			HeaderImg:        "https://files.tayara.test/agents/emirates-travel.png",
-			BackgroundImage:  "https://files.tayara.test/agents/emirates-travel-bg.jpg",
+			HeaderImg:        "https://picsum.photos/seed/tayara-emirates-travel/400/400",
+			BackgroundImage:  "https://picsum.photos/seed/tayara-emirates-travel-bg/1200/800",
 			PhoneCountryCode: "+971", Phone: "0556060606",
 			BusinessEmail: "partners@emiratestravel.ae",
 			CountryID:     countryIDByCode(db, "AE"),
@@ -261,8 +266,8 @@ func seedAgents(db *gorm.DB) ([]dxmodel.DxAgentProfile, error) {
 			CompanyName:      "Sunset Dhow Cruises",
 			Password:         password,
 			ResponsibleName:  "Rashid Al Falasi",
-			HeaderImg:        "https://files.tayara.test/agents/sunset-dhow.png",
-			BackgroundImage:  "https://files.tayara.test/agents/sunset-dhow-bg.jpg",
+			HeaderImg:        "https://picsum.photos/seed/tayara-sunset-dhow/400/400",
+			BackgroundImage:  "https://picsum.photos/seed/tayara-sunset-dhow-bg/1200/800",
 			PhoneCountryCode: "+971", Phone: "0557070707",
 			BusinessEmail: "hello@sunsetdhow.ae",
 			CountryID:     countryIDByCode(db, "AE"),
@@ -287,8 +292,8 @@ func seedAgents(db *gorm.DB) ([]dxmodel.DxAgentProfile, error) {
 			CompanyName:      "Anatolia Journeys",
 			Password:         password,
 			ResponsibleName:  "Yusuf Demir",
-			HeaderImg:        "https://files.tayara.test/agents/anatolia.png",
-			BackgroundImage:  "https://files.tayara.test/agents/anatolia-bg.jpg",
+			HeaderImg:        "https://picsum.photos/seed/tayara-anatolia/400/400",
+			BackgroundImage:  "https://picsum.photos/seed/tayara-anatolia-bg/1200/800",
 			PhoneCountryCode: "+90", Phone: "05321234567",
 			BusinessEmail: "hello@anatoliajourneys.tr",
 			CountryID:     countryIDByCode(db, "TR"),
@@ -313,8 +318,8 @@ func seedAgents(db *gorm.DB) ([]dxmodel.DxAgentProfile, error) {
 			CompanyName:      "Red Sea Divers",
 			Password:         password,
 			ResponsibleName:  "Omar Farouk",
-			HeaderImg:        "https://files.tayara.test/agents/red-sea.png",
-			BackgroundImage:  "https://files.tayara.test/agents/red-sea-bg.jpg",
+			HeaderImg:        "https://picsum.photos/seed/tayara-red-sea/400/400",
+			BackgroundImage:  "https://picsum.photos/seed/tayara-red-sea-bg/1200/800",
 			PhoneCountryCode: "+20", Phone: "01098765432",
 			BusinessEmail: "dive@redseadivers.eg",
 			CountryID:     countryIDByCode(db, "EG"),
@@ -335,8 +340,8 @@ func seedAgents(db *gorm.DB) ([]dxmodel.DxAgentProfile, error) {
 			CompanyName:      "FastFares Travel",
 			Password:         password,
 			ResponsibleName:  "Imran Sheikh",
-			HeaderImg:        "https://files.tayara.test/agents/fastfares.png",
-			BackgroundImage:  "https://files.tayara.test/agents/fastfares-bg.jpg",
+			HeaderImg:        "https://picsum.photos/seed/tayara-fastfares/400/400",
+			BackgroundImage:  "https://picsum.photos/seed/tayara-fastfares-bg/1200/800",
 			PhoneCountryCode: "+971", Phone: "0558080808",
 			BusinessEmail: "ops@fastfares.ae",
 			CountryID:     countryIDByCode(db, "AE"),
@@ -360,8 +365,8 @@ func seedAgents(db *gorm.DB) ([]dxmodel.DxAgentProfile, error) {
 			CompanyName:      "Haramain Pilgrim Services",
 			Password:         password,
 			ResponsibleName:  "Abdullah Al Otaibi",
-			HeaderImg:        "https://files.tayara.test/agents/haramain.png",
-			BackgroundImage:  "https://files.tayara.test/agents/haramain-bg.jpg",
+			HeaderImg:        "https://picsum.photos/seed/tayara-haramain/400/400",
+			BackgroundImage:  "https://picsum.photos/seed/tayara-haramain-bg/1200/800",
 			PhoneCountryCode: "+966", Phone: "0551234567",
 			BusinessEmail: "pilgrim@haramain.sa",
 			CountryID:     countryIDByCode(db, "SA"),
@@ -416,50 +421,50 @@ func seedAgentDocuments(db *gorm.DB, agents []dxmodel.DxAgentProfile) error {
 
 	docs := []dxmodel.AgentDocument{
 		// Desert Safari Dubai — fully approved
-		{AgentID: byEmail["hello@desertsafari.ae"], DocType: "trade_license", FileURL: "https://files.tayara.test/desertsafari/license.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "approved"},
-		{AgentID: byEmail["hello@desertsafari.ae"], DocType: "passport", FileURL: "https://files.tayara.test/desertsafari/passport.jpg", OriginalName: "passport.jpg", MIME: "image/jpeg", Status: "approved"},
-		{AgentID: byEmail["hello@desertsafari.ae"], DocType: "vat_certificate", FileURL: "https://files.tayara.test/desertsafari/vat.pdf", OriginalName: "vat_certificate.pdf", MIME: "application/pdf", Status: "approved"},
+		{AgentID: byEmail["hello@desertsafari.ae"], DocType: "trade_license", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "approved"},
+		{AgentID: byEmail["hello@desertsafari.ae"], DocType: "passport", FileURL: "https://picsum.photos/seed/tayara-passport/1200/800", OriginalName: "passport.jpg", MIME: "image/jpeg", Status: "approved"},
+		{AgentID: byEmail["hello@desertsafari.ae"], DocType: "vat_certificate", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "vat_certificate.pdf", MIME: "application/pdf", Status: "approved"},
 
 		// Luxury Travel Co — approved
-		{AgentID: byEmail["book@luxurytravel.ae"], DocType: "trade_license", FileURL: "https://files.tayara.test/luxurytravel/license.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "approved"},
-		{AgentID: byEmail["book@luxurytravel.ae"], DocType: "passport", FileURL: "https://files.tayara.test/luxurytravel/passport.jpg", OriginalName: "passport.jpg", MIME: "image/jpeg", Status: "approved"},
+		{AgentID: byEmail["book@luxurytravel.ae"], DocType: "trade_license", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "approved"},
+		{AgentID: byEmail["book@luxurytravel.ae"], DocType: "passport", FileURL: "https://picsum.photos/seed/tayara-passport/1200/800", OriginalName: "passport.jpg", MIME: "image/jpeg", Status: "approved"},
 
 		// Skyline Tours — pending review
-		{AgentID: byEmail["info@skyline.ae"], DocType: "trade_license", FileURL: "https://files.tayara.test/skyline/license.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "pending"},
-		{AgentID: byEmail["info@skyline.ae"], DocType: "passport", FileURL: "https://files.tayara.test/skyline/passport.jpg", OriginalName: "passport.jpg", MIME: "image/jpeg", Status: "pending"},
+		{AgentID: byEmail["info@skyline.ae"], DocType: "trade_license", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "pending"},
+		{AgentID: byEmail["info@skyline.ae"], DocType: "passport", FileURL: "https://picsum.photos/seed/tayara-passport/1200/800", OriginalName: "passport.jpg", MIME: "image/jpeg", Status: "pending"},
 
 		// Ocean Voyages — approved historically, one doc rejected
-		{AgentID: byEmail["support@ocean.ae"], DocType: "trade_license", FileURL: "https://files.tayara.test/ocean/license.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "approved"},
-		{AgentID: byEmail["support@ocean.ae"], DocType: "vat_certificate", FileURL: "https://files.tayara.test/ocean/vat.pdf", OriginalName: "vat_certificate.pdf", MIME: "application/pdf", Status: "rejected"},
+		{AgentID: byEmail["support@ocean.ae"], DocType: "trade_license", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "approved"},
+		{AgentID: byEmail["support@ocean.ae"], DocType: "vat_certificate", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "vat_certificate.pdf", MIME: "application/pdf", Status: "rejected"},
 
 		// Global Getaways — rejected
-		{AgentID: byEmail["sales@globalgetaways.ae"], DocType: "trade_license", FileURL: "https://files.tayara.test/globalgetaways/license.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "rejected"},
+		{AgentID: byEmail["sales@globalgetaways.ae"], DocType: "trade_license", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "rejected"},
 
 		// Emirates Travel Group — fully approved (enterprise)
-		{AgentID: byEmail["partners@emiratestravel.ae"], DocType: "trade_license", FileURL: "https://files.tayara.test/emiratestravel/license.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "approved"},
-		{AgentID: byEmail["partners@emiratestravel.ae"], DocType: "passport", FileURL: "https://files.tayara.test/emiratestravel/passport.jpg", OriginalName: "passport.jpg", MIME: "image/jpeg", Status: "approved"},
-		{AgentID: byEmail["partners@emiratestravel.ae"], DocType: "vat_certificate", FileURL: "https://files.tayara.test/emiratestravel/vat.pdf", OriginalName: "vat_certificate.pdf", MIME: "application/pdf", Status: "approved"},
-		{AgentID: byEmail["partners@emiratestravel.ae"], DocType: "insurance", FileURL: "https://files.tayara.test/emiratestravel/insurance.pdf", OriginalName: "liability_insurance.pdf", MIME: "application/pdf", Status: "approved"},
+		{AgentID: byEmail["partners@emiratestravel.ae"], DocType: "trade_license", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "approved"},
+		{AgentID: byEmail["partners@emiratestravel.ae"], DocType: "passport", FileURL: "https://picsum.photos/seed/tayara-passport/1200/800", OriginalName: "passport.jpg", MIME: "image/jpeg", Status: "approved"},
+		{AgentID: byEmail["partners@emiratestravel.ae"], DocType: "vat_certificate", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "vat_certificate.pdf", MIME: "application/pdf", Status: "approved"},
+		{AgentID: byEmail["partners@emiratestravel.ae"], DocType: "insurance", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "liability_insurance.pdf", MIME: "application/pdf", Status: "approved"},
 
 		// Sunset Dhow Cruises — approved
-		{AgentID: byEmail["hello@sunsetdhow.ae"], DocType: "trade_license", FileURL: "https://files.tayara.test/sunsetdhow/license.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "approved"},
+		{AgentID: byEmail["hello@sunsetdhow.ae"], DocType: "trade_license", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "approved"},
 
 		// Anatolia Journeys — approved
-		{AgentID: byEmail["hello@anatoliajourneys.tr"], DocType: "trade_license", FileURL: "https://files.tayara.test/anatolia/license.pdf", OriginalName: "ticaret_sicil.pdf", MIME: "application/pdf", Status: "approved"},
-		{AgentID: byEmail["hello@anatoliajourneys.tr"], DocType: "passport", FileURL: "https://files.tayara.test/anatolia/passport.jpg", OriginalName: "passport.jpg", MIME: "image/jpeg", Status: "approved"},
+		{AgentID: byEmail["hello@anatoliajourneys.tr"], DocType: "trade_license", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "ticaret_sicil.pdf", MIME: "application/pdf", Status: "approved"},
+		{AgentID: byEmail["hello@anatoliajourneys.tr"], DocType: "passport", FileURL: "https://picsum.photos/seed/tayara-passport/1200/800", OriginalName: "passport.jpg", MIME: "image/jpeg", Status: "approved"},
 
 		// Red Sea Divers — pending
-		{AgentID: byEmail["dive@redseadivers.eg"], DocType: "trade_license", FileURL: "https://files.tayara.test/redsea/license.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "pending"},
+		{AgentID: byEmail["dive@redseadivers.eg"], DocType: "trade_license", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "pending"},
 
 		// FastFares Travel — approved but suspended
-		{AgentID: byEmail["ops@fastfares.ae"], DocType: "trade_license", FileURL: "https://files.tayara.test/fastfares/license.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "approved"},
+		{AgentID: byEmail["ops@fastfares.ae"], DocType: "trade_license", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "approved"},
 
 		// Haramain Pilgrim Services — approved
-		{AgentID: byEmail["pilgrim@haramain.sa"], DocType: "trade_license", FileURL: "https://files.tayara.test/haramain/license.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "approved"},
-		{AgentID: byEmail["pilgrim@haramain.sa"], DocType: "ministry_permit", FileURL: "https://files.tayara.test/haramain/permit.pdf", OriginalName: "ministry_umrah_permit.pdf", MIME: "application/pdf", Status: "approved"},
+		{AgentID: byEmail["pilgrim@haramain.sa"], DocType: "trade_license", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "approved"},
+		{AgentID: byEmail["pilgrim@haramain.sa"], DocType: "ministry_permit", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "ministry_umrah_permit.pdf", MIME: "application/pdf", Status: "approved"},
 
 		// Visa Express — rejected
-		{AgentID: byEmail["apply@visaexpress.ae"], DocType: "trade_license", FileURL: "https://files.tayara.test/visaexpress/license.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "rejected"},
+		{AgentID: byEmail["apply@visaexpress.ae"], DocType: "trade_license", FileURL: "https://pdfobject.com/pdf/sample.pdf", OriginalName: "trade_license.pdf", MIME: "application/pdf", Status: "rejected"},
 	}
 	return db.Create(&docs).Error
 }

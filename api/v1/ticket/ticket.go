@@ -46,7 +46,12 @@ func (TicketApi) Send(c *gin.Context) {
 		response.FailWithMessage("valid booking id required", c)
 		return
 	}
-	status, err := ticketService.TicketServices.SendBookingTicket(utils.GetUserID(c), uint(id))
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
+	status, err := ticketService.TicketServices.SendBookingTicket(adminID, uint(id))
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return

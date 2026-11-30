@@ -10,6 +10,87 @@ import (
 
 type CustomTripApi struct{}
 
+// GetPublicTemplate
+//
+//	@Tags		Catalog
+//	@Summary	Customer fetches the full custom-trip builder template for a destination country
+//	@Produce	application/json
+//	@Param		destinationCountryId	query		int	true	"destination country id"
+//	@Success	200		{object}	response.Response
+//	@Router		/api/v1/catalog/custom-trip/template [get]
+func (CustomTripApi) GetPublicTemplate(c *gin.Context) {
+	destinationCountryID := uint(utils.StringToInt(c.Query("destinationCountryId")))
+	if destinationCountryID == 0 {
+		response.FailWithMessage("destinationCountryId is required", c)
+		return
+	}
+	tpl, err := catalogService.CustomTripCustomerServices.GetPublicTemplateByCountry(destinationCountryID)
+	if err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithData(tpl, c)
+}
+
+// ListCountries
+//
+//	@Tags		Catalog
+//	@Summary	Customer fetches the available destination countries
+//	@Produce	application/json
+//	@Success	200	{object}	response.Response
+//	@Router		/api/v1/catalog/custom-trip/countries [get]
+func (CustomTripApi) ListCountries(c *gin.Context) {
+	list, err := catalogService.CustomTripCustomerServices.ListActiveCountries()
+	if err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithData(list, c)
+}
+
+// ListDocumentTypes
+//
+//	@Tags		Catalog
+//	@Summary	Customer fetches the available document types
+//	@Produce	application/json
+//	@Success	200	{object}	response.Response
+//	@Router		/api/v1/catalog/custom-trip/document-types [get]
+func (CustomTripApi) ListDocumentTypes(c *gin.Context) {
+	list, err := catalogService.CustomTripCustomerServices.ListDocumentTypes()
+	if err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithData(list, c)
+}
+
+// SubmitRequest
+//
+//	@Tags		Catalog
+//	@Summary	Customer submits a custom-trip request from an agent template
+//	@Produce	application/json
+//	@Param		data	body		catalogReq.CustomTripCustomerRequestReq	true	"request payload"
+//	@Success	200		{object}	response.Response
+//	@Router		/api/v1/catalog/custom-trip/request [post]
+func (CustomTripApi) SubmitRequest(c *gin.Context) {
+	customerID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
+	var req catalogReq.CustomTripCustomerRequestReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	ctr, err := catalogService.CustomTripCustomerServices.CreateCustomerRequest(customerID, req)
+	if err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithData(ctr, c)
+}
+
 // CreateTemplate
 //
 //	@Tags		Catalog
@@ -19,8 +100,8 @@ type CustomTripApi struct{}
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/catalog/templates [post]
 func (CustomTripApi) CreateTemplate(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
-	if agentID == 0 {
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
 		response.FailWithMessage("unauthorized agent", c)
 		return
 	}
@@ -46,7 +127,11 @@ func (CustomTripApi) CreateTemplate(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/catalog/templates [put]
 func (CustomTripApi) UpdateTemplate(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var req catalogReq.CustomTripTemplateReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -70,7 +155,11 @@ func (CustomTripApi) UpdateTemplate(c *gin.Context) {
 //	@Success	200			{object}	response.Response
 //	@Router		/api/v1/catalog/templates [get]
 func (CustomTripApi) ListOwnTemplates(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var pageInfo commonReq.PageInfo
 	if err := c.ShouldBindQuery(&pageInfo); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -96,7 +185,11 @@ func (CustomTripApi) ListOwnTemplates(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/catalog/templates/detail [get]
 func (CustomTripApi) GetOwnTemplate(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var idReq commonReq.GetById
 	if err := c.ShouldBindQuery(&idReq); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -119,7 +212,11 @@ func (CustomTripApi) GetOwnTemplate(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/catalog/templates [delete]
 func (CustomTripApi) DeleteTemplate(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var idReq commonReq.GetById
 	if err := c.ShouldBindQuery(&idReq); err != nil {
 		response.FailWithMessage(err.Error(), c)

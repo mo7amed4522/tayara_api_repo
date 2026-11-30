@@ -33,6 +33,16 @@ func (c *CustomTripServices) CreateTemplate(agentID uint, req request.CustomTrip
 		if err := tx.Create(tpl).Error; err != nil {
 			return err
 		}
+		// These columns have DB defaults of true, so an explicit false sent by the agent would
+		// otherwise be dropped on insert (GORM also fills the defaults back into tpl); write the
+		// requested values explicitly and keep the returned struct truthful.
+		if err := tx.Model(&catalog.CustomTripTemplate{}).Where("id = ?", tpl.ID).Updates(map[string]interface{}{
+			"is_active": req.IsActive, "pricing_logic_hidden": req.PricingLogicHidden,
+		}).Error; err != nil {
+			return err
+		}
+		tpl.IsActive = req.IsActive
+		tpl.PricingLogicHidden = req.PricingLogicHidden
 		return replaceTemplateCountries(tx, tpl.ID, req.DestinationCountryIDs)
 	})
 	return tpl, err

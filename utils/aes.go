@@ -7,16 +7,36 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
-	"log"
+	"os"
 )
 
-// Key (customizable, must be 16, 24, or 32 bytes in length)
-var key = []byte("pay451437841#xXy")
+// AesKey is the AES-256 key used by EncryptAES and DecryptAES. It is populated from
+// the AES_KEY environment variable by MustLoadAESKey during boot. There is
+// deliberately no built-in fallback: a missing or malformed AES_KEY stops the
+// process at startup instead of silently encrypting with a placeholder key.
+var AesKey []byte
+
+// MustLoadAESKey reads AES_KEY and populates AesKey. It panics when the variable is
+// missing or not exactly 32 bytes, so a misconfigured deployment fails closed at boot.
+func MustLoadAESKey() {
+	raw := os.Getenv("AES_KEY")
+	if raw == "" {
+		panic("utils: AES_KEY is not set; refusing to start (AES-256 requires exactly 32 bytes)")
+	}
+	if len(raw) != 32 {
+		panic(fmt.Sprintf("utils: AES_KEY must be exactly 32 bytes for AES-256, got %d bytes", len(raw)))
+	}
+	AesKey = []byte(raw)
+}
 
 // EncryptAES Use AES to encrypt the plaintext, return the encrypted Base64 encoded string
 func EncryptAES(plaintext string) (string, error) {
+	if len(AesKey) != 32 {
+		return "", fmt.Errorf("utils: AES_KEY is not configured (must be exactly 32 bytes)")
+	}
+
 	// Create a cipher.Block instance
-	block, err := aes.NewCipher(key)
+	block, err := aes.NewCipher(AesKey)
 	if err != nil {
 		return "", err
 	}
@@ -53,8 +73,12 @@ func DecryptAES(ciphertextBase64 string) (string, error) {
 		return "", err
 	}
 
+	if len(AesKey) != 32 {
+		return "", fmt.Errorf("utils: AES_KEY is not configured (must be exactly 32 bytes)")
+	}
+
 	// Create a cipher.Block instance
-	block, err := aes.NewCipher(key)
+	block, err := aes.NewCipher(AesKey)
 	if err != nil {
 		return "", err
 	}
@@ -98,23 +122,4 @@ func pkcs7Unpad(data []byte, blockSize int) []byte {
 		}
 	}
 	return data[:len(data)-int(padding)]
-}
-
-func main() {
-	// The plaintext to be encrypted
-	plaintext := "Hello, AES encryption in Go!"
-
-	// Encrypt
-	encrypted, err := EncryptAES(plaintext)
-	if err != nil {
-		log.Fatal("Encryption failed:", err)
-	}
-	fmt.Println("Encrypted ciphertext (Base64 encoded):", encrypted)
-
-	// Decrypt
-	decrypted, err := DecryptAES(encrypted)
-	if err != nil {
-		log.Fatal("Decryption failed:", err)
-	}
-	fmt.Println("Decrypted plaintext:", decrypted)
 }

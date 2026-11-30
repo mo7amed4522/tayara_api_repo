@@ -23,8 +23,29 @@ var (
 
 func NewBxJWT() *BxJWT {
 	return &BxJWT{
-		[]byte(global.GVA_CONFIG.JWT.SigningKey),
+		[]byte(global.GVA_CONFIG.JWT.CustomerSigningKey),
 	}
+}
+
+// validateClaims enforces the customer audience and the issuer after the signature
+// has been verified, so an X-token minted for another domain is rejected even if it
+// were somehow signed with the customer key. The pinned golang-jwt version predates
+// jwt.WithAudience, so the check is explicit.
+func (j *BxJWT) validateClaims(claims *bxapiReq.CustomClaims) error {
+	matched := false
+	for _, aud := range claims.Audience {
+		if aud == AudienceCustomer {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return BxTokenInvalid
+	}
+	if iss := global.GVA_CONFIG.JWT.Issuer; iss != "" && claims.Issuer != iss {
+		return BxTokenInvalid
+	}
+	return nil
 }
 
 func (j *BxJWT) CreateClaims(baseClaims bxapiReq.BaseClaims) bxapiReq.CustomClaims {
@@ -78,9 +99,15 @@ func (j *BxJWT) ParseToken(tokenString string) (*bxapiReq.CustomClaims, error) {
 				return nil, BxTokenInvalid
 			}
 		}
+		// Validation-option failures (audience/issuer/method) are not
+		// *jwt.ValidationError; they must still be a hard reject.
+		return nil, BxTokenInvalid
 	}
 	if token != nil {
 		if claims, ok := token.Claims.(*bxapiReq.CustomClaims); ok && token.Valid {
+			if err := j.validateClaims(claims); err != nil {
+				return nil, err
+			}
 			return claims, nil
 		}
 		return nil, BxTokenInvalid

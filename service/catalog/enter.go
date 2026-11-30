@@ -5,5 +5,6 @@ package catalog
 type ServiceGroup struct {
 	PackageServices
 	CustomTripServices
+	CustomTripCustomerServices
 	RequirementServices
 }

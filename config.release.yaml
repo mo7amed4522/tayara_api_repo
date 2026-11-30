@@ -11,6 +11,8 @@
 # jwt configuration
 jwt:
     signing-key: ${JWT_SIGNING_KEY:-tayara-prod}
+    customer-signing-key: ${JWT_CUSTOMER_SIGNING_KEY}   # X-token (customer) signing key - REQUIRED, must differ from JWT_SIGNING_KEY
+    agent-signing-key: ${JWT_AGENT_SIGNING_KEY}         # A-token (agent) signing key - REQUIRED, must differ from JWT_SIGNING_KEY
     expires-time: 7d                      # Token expiration: 7 days
     buffer-time: 5h                       # Refresh buffer: 5 hours
     issuer: tayara-api                    # Token issuer identifier

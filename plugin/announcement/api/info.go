@@ -14,6 +14,7 @@ var Info = new(info)
 type info struct{}
 
 // CreateInfo Create announcement
+//
 //	@Tags		Info
 //	@Summary	Create announcement
 //	@Security	ApiKeyAuth
@@ -39,6 +40,7 @@ func (a *info) CreateInfo(c *gin.Context) {
 }
 
 // DeleteInfo Delete announcement
+//
 //	@Tags		Info
 //	@Summary	Delete announcement
 //	@Security	ApiKeyAuth
@@ -59,6 +61,7 @@ func (a *info) DeleteInfo(c *gin.Context) {
 }
 
 // DeleteInfoByIds Batch delete announcement
+//
 //	@Tags		Info
 //	@Summary	Batch delete announcement
 //	@Security	ApiKeyAuth
@@ -77,6 +80,7 @@ func (a *info) DeleteInfoByIds(c *gin.Context) {
 }
 
 // UpdateInfo Update announcement
+//
 //	@Tags		Info
 //	@Summary	Update announcement
 //	@Security	ApiKeyAuth
@@ -102,6 +106,7 @@ func (a *info) UpdateInfo(c *gin.Context) {
 }
 
 // FindInfo Use id to query announcement
+//
 //	@Tags		Info
 //	@Summary	Use id to query announcement
 //	@Security	ApiKeyAuth
@@ -122,6 +127,7 @@ func (a *info) FindInfo(c *gin.Context) {
 }
 
 // GetInfoList Get announcement list by page
+//
 //	@Tags		Info
 //	@Summary	Get announcement list by page
 //	@Security	ApiKeyAuth
@@ -151,25 +157,8 @@ func (a *info) GetInfoList(c *gin.Context) {
 	}, "Get success", c)
 }
 
-// GetInfoDataSource Get Info data source
-//	@Tags		Info
-//	@Summary	Get Info data source
-//	@accept		application/json
-//	@Produce	application/json
-//	@Success	200	{object}	response.Response{data=object,msg=string}	"Find success"
-//	@Router		/info/getInfoDataSource [get]
-func (a *info) GetInfoDataSource(c *gin.Context) {
-	// This interface is to define the data source
-	dataSource, err := serviceInfo.GetInfoDataSource()
-	if err != nil {
-		global.GVA_LOG.Error("Find failed!", zap.Error(err))
-		response.FailWithMessage("Find failed", c)
-		return
-	}
-	response.OkWithData(dataSource, c)
-}
-
 // GetInfoPublic Announcement interface without authentication
+//
 //	@Tags		Info
 //	@Summary	Announcement interface without authentication
 //	@accept		application/json

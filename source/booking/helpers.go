@@ -17,42 +17,44 @@ func userID(db *gorm.DB, usernameOrEmail string) uint {
 	return id
 }
 
-// agentID resolves an agent ID by email.
+// agentID resolves an agent (dx_agent_profile) ID by business email.
+// The agent table is dx_agent_profile; the booking seed must use the same table the agent
+// seed writes to, otherwise every booking would point at agent 0.
 func agentID(db *gorm.DB, email string) uint {
 	var id uint
-	db.Table("bx_agent_profile").
+	db.Table("dx_agent_profile").
 		Select("id").
-		Where("email = ?", email).
+		Where("business_email = ?", email).
 		Limit(1).Scan(&id)
 	return id
 }
 
-// packageID resolves a package ID by package_code.
+// packageID resolves a catalog.package ID by package_code (table catalog_package).
 func packageID(db *gorm.DB, code string) uint {
 	var id uint
-	db.Table("bx_package").
+	db.Table("catalog_package").
 		Select("id").
 		Where("package_code = ?", code).
 		Limit(1).Scan(&id)
 	return id
 }
 
-// countryID resolves a country ID by ISO alpha-2 code.
+// countryID resolves a base.Country ID by ISO alpha-2 code (table base_country, column code).
 func countryID(db *gorm.DB, iso2 string) uint {
 	var id uint
-	db.Table("bx_country").
+	db.Table("base_country").
 		Select("id").
-		Where("iso2 = ?", iso2).
+		Where("code = ?", iso2).
 		Limit(1).Scan(&id)
 	return id
 }
 
-// docTypeID resolves a document type ID by slug/code.
-func docTypeID(db *gorm.DB, slug string) uint {
+// docTypeID resolves a base.DocumentType ID by machine code (table base_document_type, column code).
+func docTypeID(db *gorm.DB, code string) uint {
 	var id uint
-	db.Table("bx_document_type").
+	db.Table("base_document_type").
 		Select("id").
-		Where("slug = ?", slug).
+		Where("code = ?", code).
 		Limit(1).Scan(&id)
 	return id
 }

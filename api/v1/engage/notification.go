@@ -1,6 +1,8 @@
 package engage
 
 import (
+	"errors"
+
 	"github.com/gin-gonic/gin"
 	commonReq "github.com/mo7amed4522/tayara_api/model/common/request"
 	"github.com/mo7amed4522/tayara_api/model/common/response"
@@ -21,8 +23,13 @@ type NotificationApi struct{}
 func (NotificationApi) ListNotifications(c *gin.Context) {
 	var req engageReq.NotificationPageReq
 	_ = c.ShouldBindQuery(&req)
-	list, total, totalPage, err := engageService.NotificationServices.ListNotifications(req, "", 0)
+	// Admin route: admin-level listing over every recipient's notifications.
+	list, total, totalPage, err := engageService.NotificationServices.ListNotifications(req, "", utils.ScopeForAll())
 	if err != nil {
+		if errors.Is(err, utils.ErrUnscopedRead) {
+			response.FailWithError(response.ForbiddenErr("forbidden: unscoped request"), c)
+			return
+		}
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
@@ -38,11 +45,19 @@ func (NotificationApi) ListNotifications(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/engage/notifications [get]
 func (NotificationApi) ListMyNotifications(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	scope, ok := utils.ScopeFromContext(c)
+	if !ok || scope.Kind != utils.ScopeCustomer {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	var req engageReq.NotificationPageReq
 	_ = c.ShouldBindQuery(&req)
-	list, total, totalPage, err := engageService.NotificationServices.ListNotifications(req, "user", userID)
+	list, total, totalPage, err := engageService.NotificationServices.ListNotifications(req, "user", scope)
 	if err != nil {
+		if errors.Is(err, utils.ErrUnscopedRead) {
+			response.FailWithError(response.ForbiddenErr("forbidden: unscoped request"), c)
+			return
+		}
 		response.FailWithMessage(err.Error(), c)
 		return
 	}

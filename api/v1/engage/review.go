@@ -18,7 +18,11 @@ type ReviewApi struct{}
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/engage/reviews [post]
 func (ReviewApi) CreateReview(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	var req engageReq.ReviewReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -77,7 +81,11 @@ func (ReviewApi) AdminListReviews(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/engage/admin/reviews/status [put]
 func (ReviewApi) SetStatus(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var idReq commonReq.GetById
 	if err := c.ShouldBindQuery(&idReq); err != nil {
 		response.FailWithMessage(err.Error(), c)

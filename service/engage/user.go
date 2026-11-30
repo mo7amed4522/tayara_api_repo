@@ -91,14 +91,23 @@ func (u UserEngageServices) CreateCoupon(req engageReq.CouponReq) (*engage.Coupo
 	return coupon, nil
 }
 
-// ListCoupons lists coupons (admin: all; user: scoped by userID).
-func (u UserEngageServices) ListCoupons(userID uint, req engageReq.CouponPageReq) ([]engage.Coupon, int64, int64, error) {
+// ListCoupons lists coupons for the caller's scope (admin: all; user: only its own).
+// An unscoped call is refused: there is no "0 means everything" fallback.
+func (u UserEngageServices) ListCoupons(scope utils.Scope, req engageReq.CouponPageReq) ([]engage.Coupon, int64, int64, error) {
+	if err := scope.Check("engage.ListCoupons"); err != nil {
+		return nil, 0, 0, err
+	}
 	if global.GVA_DB == nil {
 		return nil, 0, 0, errors.New("db not init")
 	}
 	db := global.GVA_DB.Model(&engage.Coupon{})
-	if userID > 0 {
-		db = db.Where("user_id = ?", userID)
+	switch scope.Kind {
+	case utils.ScopeAll:
+		// admin-level: no owner filter
+	case utils.ScopeCustomer, utils.ScopeSelf:
+		db = db.Where("user_id = ?", scope.ID)
+	default:
+		return nil, 0, 0, utils.ErrUnscopedRead
 	}
 	if req.UserID > 0 {
 		db = db.Where("user_id = ?", req.UserID)

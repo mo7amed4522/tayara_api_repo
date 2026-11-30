@@ -84,7 +84,11 @@ func (UserApi) FirebaseLogin(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/user/profile [get]
 func (UserApi) GetProfile(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	data, err := bxapiSvc.UserServices.GetProfile(userID)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -110,7 +114,11 @@ func (UserApi) GetProfile(c *gin.Context) {
 //	@Success	200					{object}	response.Response
 //	@Router		/api/v1/user/profile [put]
 func (UserApi) UpdateProfile(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 
 	// Get optional file upload
 	file, _ := c.FormFile("headerImg")
@@ -137,7 +145,11 @@ func (UserApi) UpdateProfile(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/user/account [delete]
 func (UserApi) DeleteAccount(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	if err := bxapiSvc.UserServices.DeleteAccount(userID); err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
@@ -154,7 +166,11 @@ func (UserApi) DeleteAccount(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/user/change-password [post]
 func (UserApi) ChangePassword(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	var req bxapiReq.ChangeUserPasswordReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -195,7 +211,11 @@ func (UserApi) ListUsers(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/user/admin/block [post]
 func (UserApi) Block(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req bxapiReq.UserBlockReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)

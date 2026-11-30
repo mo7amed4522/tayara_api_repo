@@ -18,6 +18,21 @@ type SetRequirementProfilesReq struct {
 	Profiles   []RequirementProfileReq `json:"profiles"`
 }
 
+// CustomTripCustomerRequestReq a customer's submitted custom-trip request, built from an agent template.
+// TemplateID is authoritative: the agent, duration rules and supported countries are resolved server-side.
+type CustomTripCustomerRequestReq struct {
+	TemplateID           uint           `json:"templateId" form:"templateId" binding:"required"`
+	DestinationCountryID uint           `json:"destinationCountryId" form:"destinationCountryId"`
+	StartDate            string         `json:"startDate" form:"startDate"` // YYYY-MM-DD or RFC3339
+	EndDate              string         `json:"endDate" form:"endDate"`     // YYYY-MM-DD or RFC3339
+	TravelersCount       int            `json:"travelersCount" form:"travelersCount"`
+	HotelLevel           string         `json:"hotelLevel" form:"hotelLevel"`
+	FlightClass          string         `json:"flightClass" form:"flightClass"`
+	Selections           common.JSONMap `json:"selections" form:"selections"` // activities, itinerary, extras
+	EstimatedCost        int64          `json:"estimatedCost" form:"estimatedCost"`
+	Notes                string         `json:"notes" form:"notes"`
+}
+
 // CustomTripTemplateReq create/update payload for an agent's custom-trip builder configuration.
 type CustomTripTemplateReq struct {
 	ID                    uint           `json:"id"` // 0 on create

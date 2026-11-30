@@ -5,9 +5,9 @@ import "github.com/gin-gonic/gin"
 type BookingRouter struct{}
 
 // InitBookingRouter registers booking endpoints across the three guard groups:
-// public (buyer), manage (agent), system (admin).
-func (r BookingRouter) InitBookingRouter(publicGroup, manageGroup, systemGroup *gin.RouterGroup) {
-	user := publicGroup.Group("api/v1/booking")
+// customer (buyer, X-token — PH1-5), manage (agent), system (admin).
+func (r BookingRouter) InitBookingRouter(customerGroup, manageGroup, systemGroup *gin.RouterGroup) {
+	user := customerGroup.Group("api/v1/booking")
 	manage := manageGroup.Group("api/v1/booking/manage")
 	system := systemGroup.Group("api/v1/booking/admin")
 

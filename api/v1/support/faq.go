@@ -21,7 +21,12 @@ type FaqApi struct{}
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/support/tickets/{id}/faq [get]
 func (FaqApi) List(c *gin.Context) {
-	views, err := supportService.FaqServices.List(utils.GetBxUserID(c))
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
+	views, err := supportService.FaqServices.List(userID)
 	if err != nil {
 		respondErr(err, c)
 		return
@@ -49,7 +54,12 @@ func (FaqApi) Vote(c *gin.Context) {
 		response.FailWithError(response.ValidationErr(err.Error()), c)
 		return
 	}
-	if err := supportService.FaqServices.Vote(utils.GetBxUserID(c), uint(id), req); err != nil {
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
+	if err := supportService.FaqServices.Vote(userID, uint(id), req); err != nil {
 		respondErr(err, c)
 		return
 	}

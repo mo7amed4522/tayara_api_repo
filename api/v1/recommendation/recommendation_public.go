@@ -61,7 +61,10 @@ func (RecommendationPublicApi) Event(c *gin.Context) {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
-	if err := recommendationSvc.RecordEvent(req, utils.GetUserID(c)); err != nil {
+	// Public endpoint: identity is optional, so an absent principal records the
+	// event without an actor instead of failing the request.
+	adminID, _ := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if err := recommendationSvc.RecordEvent(req, adminID); err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}

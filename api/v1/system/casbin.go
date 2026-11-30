@@ -39,7 +39,7 @@ func (CasbinApi) ListPolicies(c *gin.Context) {
 		}
 		authID = uint(parsed)
 	} else {
-		authID = utils.GetUserAuthorityId(c)
+		authID = utils.GetPrincipalAuthorityID(c)
 	}
 	policies := casbinSvc.GetPolicyPathByAuthorityId(authID)
 	response.OkWithData(gin.H{

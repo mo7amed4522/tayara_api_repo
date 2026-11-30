@@ -10,6 +10,7 @@ import (
 	bookingmodel "github.com/mo7amed4522/tayara_api/model/booking"
 	"github.com/mo7amed4522/tayara_api/model/common"
 	"github.com/mo7amed4522/tayara_api/service/system"
+	"github.com/mo7amed4522/tayara_api/source/seedkit"
 	"gorm.io/gorm"
 )
 
@@ -172,6 +173,12 @@ func (b *bookingInit) InitializeData(ctx context.Context) (context.Context, erro
 		return ctx, err
 	}
 	if err := seedKhaledDocLogs(db); err != nil {
+		return ctx, err
+	}
+
+	// 50 more bookings across every lifecycle state, with travelers, offers, history, SLA timers,
+	// documents, disputes, audit logs and custom-trip requests.
+	if err := seedGeneratedBookings(db, now); err != nil {
 		return ctx, err
 	}
 
@@ -358,7 +365,7 @@ func seedKhaledTravelerDocs(db *gorm.DB) error {
 			docs = append(docs, bookingmodel.TravelerDocument{
 				BookingTravelerID: tr.ID,
 				DocumentTypeID:    docTypeID(db, "passport_copy"),
-				FileURL:           "https://files.tayara.test/u6/" + tr.FullName + "_passport.jpg",
+				FileURL:           seedkit.Image("u6-passport-" + tr.FullName),
 				OriginalName:      "passport.jpg", MIME: "image/jpeg",
 				DocStatus: "approved", ReviewNote: "OK", ReviewedBy: uintPtr(1),
 			})
@@ -366,7 +373,7 @@ func seedKhaledTravelerDocs(db *gorm.DB) error {
 			docs = append(docs, bookingmodel.TravelerDocument{
 				BookingTravelerID: tr.ID,
 				DocumentTypeID:    docTypeID(db, "passport_copy"),
-				FileURL:           "https://files.tayara.test/u6/" + tr.FullName + "_passport_pending.jpg",
+				FileURL:           seedkit.Image("u6-passport-pending-" + tr.FullName),
 				OriginalName:      "passport.jpg", MIME: "image/jpeg", DocStatus: "pending",
 			})
 		}
@@ -537,9 +544,9 @@ func seedKhaledBookingDocs(db *gorm.DB) error {
 		code, role, url, name, status string
 	}
 	rows := []row{
-		{"BK-6001", "issued_ticket", "https://files.tayara.test/u6/bk6001_tickets.pdf", "tickets.pdf", "verified"},
-		{"BK-6001", "voucher", "https://files.tayara.test/u6/bk6001_voucher.pdf", "voucher.pdf", "verified"},
-		{"BK-6008", "issued_ticket", "https://files.tayara.test/u6/bk6008_tickets.pdf", "tickets.pdf", "pending"},
+		{"BK-6001", "issued_ticket", "https://pdfobject.com/pdf/sample.pdf", "tickets.pdf", "verified"},
+		{"BK-6001", "voucher", "https://pdfobject.com/pdf/sample.pdf", "voucher.pdf", "verified"},
+		{"BK-6008", "issued_ticket", "https://pdfobject.com/pdf/sample.pdf", "tickets.pdf", "pending"},
 	}
 	docs := []bookingmodel.BookingDocument{}
 	for _, r := range rows {

@@ -19,7 +19,7 @@ type LookupApi struct{}
 // All settings management endpoints are super-admin-only; non-super-admin system users (agents, etc.)
 // are rejected before any DB access occurs.
 func requireSuperAdmin(c *gin.Context) bool {
-	authorityID := utils.GetUserAuthorityId(c)
+	authorityID := utils.GetPrincipalAuthorityID(c)
 	if authorityID != constants.AuthoritySystem {
 		response.FailWithMessage("forbidden: super-admin only", c)
 		c.Abort()
@@ -109,7 +109,11 @@ func (LookupApi) DeleteCategory(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/base/settings/history [post]
 func (LookupApi) RecordSettingChange(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req baseReq.SettingChangeReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -211,7 +215,11 @@ func (LookupApi) UpdateSetting(c *gin.Context) {
 	if !requireSuperAdmin(c) {
 		return
 	}
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req baseReq.SettingUpdateReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -295,7 +303,11 @@ func (LookupApi) ResetSection(c *gin.Context) {
 	if !requireSuperAdmin(c) {
 		return
 	}
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	section := c.Query("section")
 	if section == "" {
 		response.FailWithMessage("section required", c)

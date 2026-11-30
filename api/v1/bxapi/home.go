@@ -195,7 +195,11 @@ func (HomeApi) RecommendedForYou(c *gin.Context) {
 			limit = n
 		}
 	}
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	list, err := bxapiSvc.HomeServices.RecommendedForYou(userID, limit)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
