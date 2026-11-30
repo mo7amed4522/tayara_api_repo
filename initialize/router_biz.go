@@ -25,6 +25,10 @@ func initBizRouter(routers ...*gin.RouterGroup) {
 	managePrivate.Use(middleware.ManageJWTAuth())
 	systemPrivate := publicGroup.Group("")
 	systemPrivate.Use(middleware.SystemJWTAuth())
+	// PH1-4: route-level RBAC for admins only. Customer and agent groups are
+	// deliberately left without Casbin: they are guarded by principal type
+	// (PH1-3) and get data-scope enforcement in PH1-6, not route policies.
+	systemPrivate.Use(middleware.CasbinHandler())
 
 	// admin
 	router.RouterGroupApp.System.InitSysAdminProfileRouter(publicGroup, systemPrivate)

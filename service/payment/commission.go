@@ -68,14 +68,23 @@ func (p *PaymentServices) OverrideCommission(adminID uint, req paymentReq.Commis
 	return &rec, nil
 }
 
-// ListCommission returns commission records (admin: all; agent: scoped by agentID).
-func (p *PaymentServices) ListCommission(agentID uint, req paymentReq.CommissionPageReq) ([]paymentModel.CommissionRecord, int64, int64, error) {
+// ListCommission returns commission records for the caller's scope (admin: all; agent: only its own).
+// An unscoped call is refused: there is no "0 means everything" fallback.
+func (p *PaymentServices) ListCommission(scope utils.Scope, req paymentReq.CommissionPageReq) ([]paymentModel.CommissionRecord, int64, int64, error) {
+	if err := scope.Check("payment.ListCommission"); err != nil {
+		return nil, 0, 0, err
+	}
 	if global.GVA_DB == nil {
 		return nil, 0, 0, errors.New("db not init")
 	}
 	db := global.GVA_DB.Model(&paymentModel.CommissionRecord{})
-	if agentID > 0 {
-		db = db.Where("agent_id = ?", agentID)
+	switch scope.Kind {
+	case utils.ScopeAll:
+		// admin-level: no owner filter
+	case utils.ScopeAgent, utils.ScopeSelf:
+		db = db.Where("agent_id = ?", scope.ID)
+	default:
+		return nil, 0, 0, utils.ErrUnscopedRead
 	}
 	if req.AgentID > 0 {
 		db = db.Where("agent_id = ?", req.AgentID)

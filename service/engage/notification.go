@@ -242,8 +242,13 @@ func (n NotificationServices) Resend(id uint) (*engage.Notification, error) {
 	return &rec, nil
 }
 
-// ListNotifications returns notifications filtered by recipient/status (admin sees all).
-func (n NotificationServices) ListNotifications(req engageReq.NotificationPageReq, recipientType string, recipientID uint) ([]engage.Notification, int64, int64, error) {
+// ListNotifications returns notifications filtered by recipient/status for the
+// caller's scope (admin sees all; a scoped principal sees only its own rows).
+// An unscoped call is refused: there is no "0 means everything" fallback.
+func (n NotificationServices) ListNotifications(req engageReq.NotificationPageReq, recipientType string, scope utils.Scope) ([]engage.Notification, int64, int64, error) {
+	if err := scope.Check("engage.ListNotifications"); err != nil {
+		return nil, 0, 0, err
+	}
 	if global.GVA_DB == nil {
 		return nil, 0, 0, errors.New("db not init")
 	}
@@ -251,8 +256,13 @@ func (n NotificationServices) ListNotifications(req engageReq.NotificationPageRe
 	if recipientType != "" {
 		db = db.Where("recipient_type = ?", recipientType)
 	}
-	if recipientID > 0 {
-		db = db.Where("recipient_id = ?", recipientID)
+	switch scope.Kind {
+	case utils.ScopeAll:
+		// admin-level: no recipient filter
+	case utils.ScopeCustomer, utils.ScopeAgent, utils.ScopeSelf:
+		db = db.Where("recipient_id = ?", scope.ID)
+	default:
+		return nil, 0, 0, utils.ErrUnscopedRead
 	}
 	if req.Status != "" {
 		db = db.Where("status = ?", req.Status)

@@ -1,6 +1,8 @@
 package engage
 
 import (
+	"errors"
+
 	"github.com/gin-gonic/gin"
 	commonReq "github.com/mo7amed4522/tayara_api/model/common/request"
 	"github.com/mo7amed4522/tayara_api/model/common/response"
@@ -129,15 +131,19 @@ func (UserEngageApi) CreateCoupon(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/engage/coupons [get]
 func (UserEngageApi) ListCoupons(c *gin.Context) {
-	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
-	if !ok {
+	scope, ok := utils.ScopeFromContext(c)
+	if !ok || scope.Kind != utils.ScopeCustomer {
 		response.FailWithMessage("unauthorized user", c)
 		return
 	}
 	var req engageReq.CouponPageReq
 	_ = c.ShouldBindQuery(&req)
-	list, total, totalPage, err := engageService.UserEngageServices.ListCoupons(userID, req)
+	list, total, totalPage, err := engageService.UserEngageServices.ListCoupons(scope, req)
 	if err != nil {
+		if errors.Is(err, utils.ErrUnscopedRead) {
+			response.FailWithError(response.ForbiddenErr("forbidden: unscoped request"), c)
+			return
+		}
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
@@ -155,8 +161,13 @@ func (UserEngageApi) ListCoupons(c *gin.Context) {
 func (UserEngageApi) AdminListCoupons(c *gin.Context) {
 	var req engageReq.CouponPageReq
 	_ = c.ShouldBindQuery(&req)
-	list, total, totalPage, err := engageService.UserEngageServices.ListCoupons(0, req)
+	// Admin (ceo/ops_admin/support) route: admin-level listing over every coupon.
+	list, total, totalPage, err := engageService.UserEngageServices.ListCoupons(utils.ScopeForAll(), req)
 	if err != nil {
+		if errors.Is(err, utils.ErrUnscopedRead) {
+			response.FailWithError(response.ForbiddenErr("forbidden: unscoped request"), c)
+			return
+		}
 		response.FailWithMessage(err.Error(), c)
 		return
 	}

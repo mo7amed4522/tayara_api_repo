@@ -1,6 +1,8 @@
 package payment
 
 import (
+	"errors"
+
 	"github.com/gin-gonic/gin"
 	"github.com/mo7amed4522/tayara_api/model/common/response"
 	paymentReq "github.com/mo7amed4522/tayara_api/model/payment/request"
@@ -45,8 +47,14 @@ func (CommissionApi) Override(c *gin.Context) {
 func (CommissionApi) List(c *gin.Context) {
 	var req paymentReq.CommissionPageReq
 	_ = c.ShouldBindQuery(&req)
-	list, total, totalPage, err := paymentService.PaymentServices.ListCommission(0, req)
+	// ceo + finance are the Casbin roles allowed on this route; both see every
+	// commission record, so the handler opts into ScopeAll explicitly.
+	list, total, totalPage, err := paymentService.PaymentServices.ListCommission(utils.ScopeForAll(), req)
 	if err != nil {
+		if errors.Is(err, utils.ErrUnscopedRead) {
+			response.FailWithError(response.ForbiddenErr("forbidden: unscoped request"), c)
+			return
+		}
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
@@ -61,15 +69,19 @@ func (CommissionApi) List(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/payment/commission/manage [get]
 func (CommissionApi) AgentList(c *gin.Context) {
-	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
-	if !ok {
+	scope, ok := utils.ScopeFromContext(c)
+	if !ok || scope.Kind != utils.ScopeAgent {
 		response.FailWithMessage("unauthorized agent", c)
 		return
 	}
 	var req paymentReq.CommissionPageReq
 	_ = c.ShouldBindQuery(&req)
-	list, total, totalPage, err := paymentService.PaymentServices.ListCommission(agentID, req)
+	list, total, totalPage, err := paymentService.PaymentServices.ListCommission(scope, req)
 	if err != nil {
+		if errors.Is(err, utils.ErrUnscopedRead) {
+			response.FailWithError(response.ForbiddenErr("forbidden: unscoped request"), c)
+			return
+		}
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
