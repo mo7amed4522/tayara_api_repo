@@ -1,6 +1,6 @@
 # jwt configuration
 jwt:
-    signing-key: 8f3b9a6c2e5d4f1a7b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8  # JWT signing key (>=32 chars)
+    signing-key: ${JWT_SIGNING_KEY:-tayara-local-dev-signing-key-do-not-use-in-prod}  # JWT signing key (>=32 chars, from env)
     expires-time: 7d                      # Token expiration: 7 days
     buffer-time: 5h                       # Refresh buffer: 5 hours
     issuer: tayara-api                    # Token issuer identifier
@@ -28,7 +28,7 @@ mongo:
     options: ""                           # Additional connection options
     database: tayara                      # MongoDB database name
     username: admin                       # MongoDB username
-    password: tayara_2026                 # MongoDB password
+    password: ${MONGO_PASSWORD:-tayara_2026}  # MongoDB password (from env)
     min-pool-size: 0                      # Minimum connection pool size
     max-pool-size: 100                    # Maximum connection pool size
     socket-timeout-ms: 0                  # Socket timeout in ms (0 = no timeout)
@@ -45,7 +45,7 @@ email:
     from: noreply@tayara.com              # Sender address
     host: smtp.163.com                    # SMTP server host
     is-ssl: true                          # Use SSL connection
-    secret: your-email-password           # SMTP authentication password
+    secret: ${SMTP_PASSWORD:-your-email-password}  # SMTP authentication password (from env)
     nickname: Tayara Team                 # Display name for sender
 
 # system configuration
@@ -75,7 +75,7 @@ mysql:
     config: charset=utf8mb4&parseTime=True&loc=Local # Connection parameters
     db-name: tayara                       # Database name
     username: root                        # MySQL username
-    password: 544523695                 # MySQL password
+    password: ${MYSQL_PASSWORD:-tayara_2026}  # MySQL password (from env)
     max-idle-conns: 10                    # Max idle connections
     max-open-conns: 100                   # Max open connections
     log-mode: error                       # GORM log level
@@ -88,7 +88,7 @@ pgsql:
     config: sslmode=disable               # Connection config
     db-name: tayara                       # Database name
     username: postgres                    # PostgreSQL username
-    password: postgres                    # PostgreSQL password
+    password: ${PGSQL_PASSWORD:-postgres}  # PostgreSQL password (from env)
     max-idle-conns: 10
     max-open-conns: 100
     log-mode: "error"
@@ -289,8 +289,8 @@ cors:
 firebase:
     enabled: true                         # Enable Firebase Auth
     project-id: taiyara-676dc             # Firebase project ID
-    credentials-file: ./firebase/tayara-service-account.json # Service account file
-    api-key: AIzaSyDXaN5soOLsIHd5L98G3uG1V5jmSJgjeSU # Web API key
+    credentials-file: ${FIREBASE_CREDENTIALS_FILE:-./firebase/tayara-service-account.json} # Service account file (from env)
+    api-key: ${FIREBASE_API_KEY:-} # Web API key (from env, never committed)
     auth-domain: taiyara-676dc.firebaseapp.com # Auth domain
     storage-bucket: taiyara-676dc.firebasestorage.app # Storage bucket
     messaging-sender-id: "271442722424"   # Sender ID

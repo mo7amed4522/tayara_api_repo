@@ -36,6 +36,9 @@ func main() {
 	if err := validateJWTSigningKey(); err != nil {
 		panic(err)
 	}
+	// Fail closed when AES_KEY is missing or the wrong length: the process must not
+	// start with a placeholder or empty AES key.
+	utils.MustLoadAESKey()
 	initialize.Firebase()
 	global.GVA_DB = initialize.Gorm() // Initialize MySQL for Tayara project
 	initialize.Timer()                // Initialize cron

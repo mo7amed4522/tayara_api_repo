@@ -60,14 +60,17 @@ func Routers() *gin.Engine {
 	// Router.Static("/assets", "./dist/assets")   // Static resources in dist
 	// Router.StaticFile("/", "./dist/index.html") // Front-end web entrance page
 
-	Router.StaticFS(global.GVA_CONFIG.Local.StorePath, justFilesFilesystem{http.Dir(global.GVA_CONFIG.Local.StorePath)}) // Router.Use(middleware.LoadTls())  // 如果需要使用https 请打开此中间件 然后前往 core/server.go 将启动模式 更变为 Router.RunTLS("端口","你的cre/pem文件","你的key文件")
 	// Cross-domain requests can be resolved by uncommenting the following text.
 	// Router.Use(middleware.Cors()) // Allow all cross-origin requests directly
 	Router.Use(middleware.CorsByRules()) // Allow cross-origin requests according to the configured rules.
 	global.GVA_LOG.Info("use middleware cors")
-	docs.SwaggerInfo.BasePath = global.GVA_CONFIG.System.RouterPrefix
-	Router.GET(global.GVA_CONFIG.System.RouterPrefix+"/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
-	global.GVA_LOG.Info("register swagger handler")
+	// API documentation is served only in development, or when ENABLE_SWAGGER=true is
+	// set explicitly. It must never be exposed by default in a production environment.
+	if env := global.GVA_CONFIG.System.Env; env == "local" || env == "dev" || env == "develop" || os.Getenv("ENABLE_SWAGGER") == "true" {
+		docs.SwaggerInfo.BasePath = global.GVA_CONFIG.System.RouterPrefix
+		Router.GET(global.GVA_CONFIG.System.RouterPrefix+"/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+		global.GVA_LOG.Info("register swagger handler")
+	}
 	Router.GET("/", func(c *gin.Context) {
 		address := fmt.Sprintf(":%d", global.GVA_CONFIG.System.Addr)
 		c.String(http.StatusOK, "Welcome to use Tayara API Server, server is running on %s\n", address)

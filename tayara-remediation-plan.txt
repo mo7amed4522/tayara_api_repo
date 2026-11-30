@@ -1,0 +1,390 @@
+================================================================================
+TAYARA API — REMEDIATION PLAN (GO + GIN BACKEND)
+================================================================================
+
+§0  HEADER
+
+Title: Tayara API Remediation Plan — Go + Gin backend
+Version: 1.0
+Date: <placeholder>
+Source documents:
+  - Document 1 "Tayara API — Senior System Architect Review" (rev 3)
+  - Document 3 "SUPPLEMENTARY PASS — GAP CLOSURE" (rev 1)
+  - Document 2 (executive summary) was NOT located in the doc store; its
+    consistency with Document 1 is unverified (see §11). No disagreement is
+    asserted; none could be checked.
+Scope: backend only (Go + Gin). No Vue/JS/TS. No code, diffs, SQL DDL or Go
+  in this plan. Change intent is described in prose. File paths and line
+  numbers are required in the "Files / areas" column.
+Task ID convention: Phase-prefixed "PH0-xx", "PH1-xx", ... "PH4-xx".
+  Finding IDs are cited verbatim from source docs: "Doc1 P0-N", "Doc1 §5.2 #N",
+  "Supp N-N", "MC-N" (missing component index from Doc1 §7), "S-N" (Doc1 §9.2
+  line-level security bug), "DR-N" (Doc1 §4.3 dangerous relation).
+No new findings are introduced except in §11 OPEN GAPS.
+
+Executive note: This plan takes the system from its current state (a competent
+travel-marketplace CRUD/payment MVP with a flat authorization plane) to a
+shippable, sellable, multi-tenant SaaS. Phase 0 is containment only (no logic
+changes). Phase 1 is the coupling phase: auth and tenant boundary must land
+together or not at all. Phase 2 makes money correct. Phase 3 makes it
+operable and vendor-ready. Phase 4 adds the HR domain only after D1 is shipped.
+Hard gates: Phase N+1 cannot start until Phase N exit criteria are
+demonstrably met.
+
+§1  DECISIONS (D1–D5)
+
+| ID | Decision | Options | Recommendation (default) | Why | Blocked phases |
+|---|---|---|---|---|---|
+| D1 | HR domain separation | (A) separate binary; (B) same binary + separate authority domain, audience, signing key | (B) default; revisit (A) before first paid employee if compliance demands | Reuses ops footprint now; HR isolation is enforced by domain + key + Casbin domain, not by process boundary, until salary data exists | Phase 4 (and any salary work) |
+| D2 | MongoDB fate | (A) retire entirely; (B) keep as projection written from outbox only | (B) default, with a Phase 3 exit review to retire if ops burden exceeds value | Preserves an immutable audit projection without making Mongo an initiator or authoriser; matches Doc1 §5.1 | Phase 2 payment redesign |
+| D3 | Payment provider priority for full webhook coverage + reconciliation | Stripe first, then PayPal, then Tabby, then Tamara | Stripe first | Stripe has the richest event model and is the reference adapter; PayPal second (existing adapter), Tabby/Tamara last (BNPL disputes) | Phase 2 webhook coverage |
+| D4 | Auth refactor blast radius | (A) hard cutover with forced re-login in a maintenance window; (B) transitional scheme accepting old tokens for N days | (A) default | Old tokens are structurally interchangeable across domains (Supp C7); a transitional window keeps the hole open | Phase 1 |
+| D5 | Migration tooling | goose vs atlas vs golang-migrate | goose default | Plain SQL migrations embeddable in Go, simple rollback, no external binary in CI; atlas if declarative diff is later required | Phase 2 |
+
+§2  TRACEABILITY MATRIX
+
+| Finding ID | Source | Severity | Title (short) | Phase | Task ID |
+|---|---|---|---|---|---|
+| Doc1 P0-1 | Doc1 §2 | P0 | Auth domain collapse (one key/claims) | PH1 | PH1-2, PH1-3 |
+| Doc1 P0-2 | Doc1 §2 | P0 | Customer write routes unguarded | PH1 | PH1-5 |
+| Doc1 P0-3 | Doc1 §2 | P0 | Casbin not wired | PH1 | PH1-4 |
+| Doc1 P0-4 | Doc1 §2 | P0 | No tenant boundary / 0-sentinel scoping | PH1/PH2 | PH1-6, PH2-1 |
+| Doc1 P0-5 | Doc1 §2 | P0 | Traveler docs publicly served | PH0/PH1 | PH0-1, PH1-7 |
+| Doc1 P0-6 | Doc1 §2 | P0 | Ambiguous actor integer | PH1 | PH1-1, PH1-3 |
+| Doc1 §5.2 #1 | Doc1 §5.2 | P1 | Webhook handles only requires_capture | PH2 | PH2-3, PH2-4 |
+| Doc1 §5.2 #2 | Doc1 §5.2 | P1 | Webhook replay re-appends ledger | PH2 | PH2-3 |
+| Doc1 §5.2 #3 | Doc1 §5.2 | P1 | Webhook trusts intent.id only, no amount/currency check | PH2 | PH2-3, PH2-4 |
+| Doc1 §5.2 #4 | Doc1 §5.2 | P1 | Duplicate payment TOCTOU (check before lock) | PH2 | PH2-18 |
+| Doc1 §5.2 #5 | Doc1 §5.2 | P2 | Capture ignores booking lookup error | PH2 | PH2-4 |
+| Doc1 §5.2 #6 | Doc1 §5.2 | P2 | feeBPS read at capture, not snapshot | PH2 | PH2-4 |
+| Doc1 §5.2 #7 | Doc1 §5.2 | P1 | Seven writes, zero transaction | PH2 | PH2-3 |
+| Doc1 §5.2 #8 | Doc1 §5.2 | P1 | Refund does not reverse commission/payout | PH2 | PH2-4, PH2-20 |
+| Doc1 §5.2 #9 | Doc1 §5.2 | P1 | OverrideCommission uncapped/unaudited | PH2 | PH2-4 |
+| Doc1 §5.2 #10 | Doc1 §5.2 | P1 | AdminNotes presence counts as verification | PH2 | PH2-4, PH2-19 |
+| Supp N1 | Doc3 §2 | P2 | Public admin registration writes admin row | PH1 | PH1-10 |
+| Supp N2 | Doc3 §2 | P1 | recipientEmail ignores RecipientType | PH2 | PH2-6 |
+| Supp N3 | Doc3 §2 | P1 | R2 adapter no allowlist + wrong-bucket delete | PH2 | PH2-7 |
+| Supp N4 | Doc3 §2 | P1 | Announcement plugin wrong column + sys_users dump | PH0 | PH0-2 |
+| Supp N5 | Doc3 §2 | P2 | Dead shortcut keys (GVA leftover) | PH2 | PH2-10 |
+| Supp N6 | Doc3 §2 | P2 | SQL identifier interpolation (auto-code) | PH2 | PH2-11 |
+| Supp N7 | Doc3 §2 | P2 | Casbin enforcer 1h cache + nil return panic | PH2 | PH2-12 |
+| Supp N8 | Doc3 §2 | P2 | Initdb rotates JWT signing key | PH2 | PH2-13 |
+| Supp N9 | Doc3 §2 | P2 | SetSelfInfo mass-assignment (latent) | PH2 | PH2-14 |
+| Supp N10 | Doc3 §2 | P2 | Password reset does not revoke sessions | PH1 | PH1-9 |
+| Supp N11 | Doc3 §2 | P2 | TOTP accepts 0 on decode error | PH2 | PH2-15 |
+| Supp N12 | Doc3 §2 | P2 | Captcha key-prefix inconsistency | PH2 | PH2-16 |
+| Supp N13 | Doc3 §2 | P2 | Client-controlled price (EstimatedCost) | PH2 | PH2-17 |
+| Supp N14 | Doc3 §2 | P2 | Hold has no lock / indefinite extension | PH2 | PH2-8 |
+| Supp N15 | Doc3 §2 | P2 | Dispute Resolve has no side effects/audit | PH2 | PH2-9 |
+| MC-1 | Doc1 §7 | - | Principal / actor context | PH1 | PH1-1 |
+| MC-2 | Doc1 §7 | - | Tenant scope engine (fail-closed) | PH1/PH2 | PH1-6, PH2-1 |
+| MC-3 | Doc1 §7 | - | RBAC enforcement (mount Casbin) | PH1 | PH1-4 |
+| MC-4 | Doc1 §7 | - | Contract & commission engine | PH2 | PH2-2 |
+| MC-5 | Doc1 §7 | - | HR domain (dept/employee/salary/payslip) | PH4 | PH4-2..PH4-5 |
+| MC-6 | Doc1 §7 | - | PII crypto + key management | PH2 | PH2-5 |
+| MC-7 | Doc1 §7 | - | PII access audit (general) | PH3 | PH3-9 |
+| MC-8 | Doc1 §7 | - | Idempotency layer | PH2/PH3 | PH2-3, PH3-11 |
+| MC-9 | Doc1 §7 | - | Webhook inbox + retry queue + DLQ | PH2 | PH2-3 |
+| MC-10 | Doc1 §7 | - | Reconciliation job | PH2 | PH2-3 |
+| MC-11 | Doc1 §7 | - | Outbox | PH2 | PH2-3 |
+| MC-12 | Doc1 §7 | - | Payment link service | PH3 | PH3-2 |
+| MC-13 | Doc1 §7 | - | Vendor API credentials (ApiKey) | PH3 | PH3-1 |
+| MC-14 | Doc1 §7 | - | Search index (Meili/OpenSearch) | PH3 | PH3-3 |
+| MC-15 | Doc1 §7 | - | Cursor pagination | PH3 | PH3-12 |
+| MC-16 | Doc1 §7 | - | Rate limiting (general, Redis) | PH3 | PH3-8 |
+| MC-17 | Doc1 §7 | - | Notification queue + retries | PH3 | PH3-5 |
+| MC-18 | Doc1 §7 | - | Recommendation personalisation | PH3 | PH3-6 |
+| MC-19 | Doc1 §7 | - | Structured audit log | PH3 | PH3-10 |
+| MC-20 | Doc1 §7 | - | Versioned migrations | PH2 | PH2-1 |
+| MC-21 | Doc1 §7 | - | Observability (request id/OTel) | PH3 | PH3-4 |
+| MC-22 | Doc1 §7 | - | Secrets management | PH3 | PH3-7 |
+| S-1 | Doc1 §9.2 | P2 | Insecure cookie flags | PH3 | PH3-14 |
+| S-2 | Doc1 §9.2 | P2 | middleware/jwt.go client-controlled x-user-id | PH1 | PH1-3 |
+| S-3 | Doc1 §9.2 | P2 | limit_ip returns HTTP 200 | PH3 | PH3-15 |
+| S-4 | Doc1 §9.2 | P2 | MD5 hardcoded signing key | PH0 | PH0-4 |
+| S-5 | Doc1 §9.2 | P2 | AES hardcoded key/CBC/no-GCM | PH0/PH2 | PH0-4, PH2-5 |
+| S-6 | Doc1 §9.2 | P1 | Payment TOCTOU duplicate | PH2 | PH2-18 |
+| S-7 | Doc1 §9.2 | P1 | Model embed in public DTO | PH1 | PH1-8 |
+| S-8 | Doc1 §9.2 | P0 | Static FS over upload store | PH0 | PH0-1 |
+| S-9 | Doc1 §9.2 | P2 | Swagger public in prod | PH0 | PH0-6 |
+| S-10 | Doc1 §9.2 | P0 | Actor id without type discriminator | PH1 | PH1-1, PH1-2 |
+| S-11 | Doc1 §9.2 | P1 | AdminNotes presence as verification gate | PH2 | PH2-4, PH2-19 |
+| S-12 | Doc1 §9.2 | P2 | Unbounded vendor price | PH2 | PH2-17 |
+| DR-1 | Doc1 §4.3 | P1 | bookings no FK to package/agent | PH2 | PH2-1 |
+| DR-2 | Doc1 §4.3 | P1 | payment_transactions.booking_id non-unique | PH2 | PH2-18 |
+| DR-3 | Doc1 §4.3 | P1 | payouts not invalidated by refund | PH2 | PH2-4, PH2-20 |
+| DR-4 | Doc1 §4.3 | P1 | commission_records mutable/soft-deletable | PH2 | PH2-20 |
+| DR-5 | Doc1 §4.3 | P0 | HR/vendor separation inverted | PH4 | PH4-1, PH4-5 |
+| DR-6 | Doc1 §4.3 | P2 | Soft deletes on financial rows skew analytics | PH2 | PH2-20 |
+| DR-7 | Doc1 §4.3 | P2 | No ON DELETE semantics | PH2 | PH2-1 |
+
+§3  PHASE 0 — CONTAINMENT
+
+Phase header
+- Objective: Stop the bleeding without changing business logic. Remove public data exposure, disable the one plugin that leaks the user table, rotate every secret that is in git history or hardcoded, and delete dead/unsafe utilities. No feature work.
+- Duration estimate: 1-2 engineer-weeks (mostly ops + small edits).
+- Entry criteria: repository checked out on a release branch; access to secret store and DB admin; a named owner for rotation.
+- Exit criteria: (a) no StaticFS mount over the upload store; (b) announcement plugin disabled or its datasource removed; (c) rotated credentials in use and old ones invalidated; (d) no func main in utils/aes.go and no MD5 signkey; (e) utils/redlock.go deleted; (f) Swagger gated in prod; (g) build + tests green.
+- Blocking decisions: none (D1-D5 not required to start Phase 0).
+- What does NOT happen in this phase: no auth changes, no tenant changes, no payment changes, no schema changes, no new features.
+
+Task table
+
+| Task ID | Title | Closes findings | Files / areas | Change intent | Dependency | Acceptance test | Effort (eng-days) | Risk (L/M/H) | Rollback |
+|---|---|---|---|---|---|---|---|---|---|
+| PH0-1 | Remove public StaticFS over upload store | Doc1 P0-5 (partial), S-8 | initialize/router.go:73 | Delete or gate the StaticFS mount; serve files only via the existing gated, audited document-download path (support attachment pattern) | none | HTTP GET to a known upload URL returns 401/404 in prod; grep shows no StaticFS mount | 0.5-1 | M (breaks any client relying on direct URLs) | Re-add mount behind a feature flag for one release |
+| PH0-2 | Verify/disable announcement plugin | Supp N4 | plugin/announcement/initialize/router.go:13; plugin/announcement/service/info.go:33,75-80; initialize/plugin_biz_v2.go:15 | Disable registration or remove the getInfoDataSource route and the sys_users SELECT; if plugin stays enabled, treat as P0 | none | Unauthenticated call to the datasource returns 404/401; no sys_users columns in plugin response | 0.5-1 | M (plugin users lose announcement UI) | Re-enable plugin registration only after fix |
+| PH0-3 | Rotate secrets (DB, Firebase, super-admin key) | Doc1 §3.1, §9.1, Supp N1 | config.yaml, config.release*.yaml, git history | Rotate DB passwords, Firebase key, super-admin key; move to env/secret store; invalidate old | none | Old credentials rejected by DB/Firebase; new values only in secret store; grep finds no live secret in tracked files | 1-2 (range) | H (outage if rotation mis-ordered) | Keep old credential valid for 24h during cutover |
+| PH0-4 | Remove func main; env-only AES key; replace MD5 signer | Doc1 §3.4, §9.2; Supp C3; S-4, S-5 | utils/aes.go:14,103; utils/sign.go:17,50-56 | Delete func main at aes.go:103; make AesKey required from env (fail closed); replace MD5 signkey with HMAC-SHA256 and remove secret logging | none | go vet/build passes; grep finds no func main in aes.go; no MD5 signkey; signer logs contain no pre-image or signature | 1-2 | M (any caller of sign util changes behaviour) | Revert commit; signer is unused by money paths |
+| PH0-5 | Delete utils/redlock.go (dead code) | Supp C9 | utils/redlock.go (36 lines) | Remove the unused file; redlock is not on any money path | none | Build passes; grep for redlock returns only none | 0.25 | L | Restore file from git |
+| PH0-6 | Gate Swagger in production | Doc1 §3.2, S-9 | initialize/router.go:78 | Disable Swagger route unless an explicit dev/admin flag is set | none | Prod env returns 404 for /swagger/*; dev flag still serves it | 0.5 | L | Re-enable via flag |
+
+Phase rollback notes: PH0 changes are small and reversible except secret rotation (PH0-3), which cannot be un-rotated; keep old credentials valid during cutover. See §10 Phase 0.
+Phase exit checklist:
+- [ ] No StaticFS mount over upload store
+- [ ] Announcement plugin disabled or datasource removed
+- [ ] Rotated secrets in use; old invalidated
+- [ ] No func main in aes.go; no MD5 signkey
+- [ ] redlock.go deleted
+- [ ] Swagger gated in prod
+- [ ] Build + tests green
+
+§4  PHASE 1 — AUTH + TENANT BOUNDARY
+
+Phase header
+- Objective: Collapse the three identity domains into one Principal with type discrimination, split signing keys/audiences per guard, mount Casbin, wire customer routes to the customer guard in the same change, remove ambiguous integer actors, gate document access, and revoke sessions on password reset. This is the coupling phase: P0-1 and P0-2 must land together.
+- Duration estimate: 2-3 engineer-weeks.
+- Entry criteria: Phase 0 exit criteria met; D4 resolved (default hard cutover).
+- Exit criteria: (a) customer token on admin route returns 401; (b) agent token on customer route returns 401; (c) unauthenticated customer write returns 401; (d) cross-tenant reads return 404; (e) passport masking in vendor response; (f) commission no longer in public agent-detail; (g) conformance tests T-01..T-06 green.
+- Blocking decisions: D4 (default hard cutover).
+- What does NOT happen in this phase: no payment logic changes, no schema/migration changes, no PII encryption, no HR, no search index, no new features.
+
+Task table
+
+| Task ID | Title | Closes findings | Files / areas | Change intent | Dependency | Acceptance test | Effort (eng-days) | Risk (L/M/H) | Rollback |
+|---|---|---|---|---|---|---|---|---|---|
+| PH1-1 | Principal struct + context accessor | Doc1 P0-1, P0-6; MC-1; S-10 | new utils/principal.go; middleware/*; callers of GetUserID/GetAgentID/GetBxUserID | Define Principal{Type,ID,VendorID}; resolve once in middleware; store in gin.Context; expose GetPrincipal(c) | D4 | Services obtain actor only via GetPrincipal; grep shows no bare uint actor usage in new code | 2-3 | H (touches every auth caller) | Revert; keep old getters behind adapter |
+| PH1-2 | Split/validate signing keys + audience per guard | Doc1 P0-1; Supp C7; S-10 | utils/jwt.go:60,78-94; utils/bx_jwt.go:39,78-94; utils/claims.go:146,205; middleware/domain_jwt.go:53-97 | Distinct keys or mandatory typ/aud validated by each guard; reject cross-domain tokens | PH1-1, D4 | Customer token rejected by admin guard (401); agent token rejected by customer guard (401) | 3-5 | H (breaks all sessions) | Revert + re-issue tokens |
+| PH1-3 | Replace getter trio with GetPrincipal | Doc1 P0-1, P0-6; S-2 | utils/claims.go:43-58,161,182; middleware/jwt.go:58; all handlers | Remove GetUserID/GetAgentID/GetBxUserID and client-controlled x-user-id lookup; update callers | PH1-1, PH1-2 | Build green; grep shows no GetUserID/GetAgentID/GetBxUserID call sites | 3-5 | H | Revert commit |
+| PH1-4 | Mount CasbinHandler in router_biz.go | Doc1 P0-3; MC-3; Supp C4 | initialize/router_biz.go; middleware/casbin_rbac.go:17,25-28; plugin/announcement/initialize/router.go:13 | Mount on admin groups; author ceo/ops_admin/support/finance roles with data_scope; fail closed on enforcer error | PH1-1 | Casbin enforces on admin routes; enforcer error returns 500 not 403-silent | 2-3 | M | Unmount middleware |
+| PH1-5 | Wire ~20 customer routes to customer guard | Doc1 P0-2 | initialize/router_biz.go:44,47; router/booking/booking.go:10; router/payment/payment.go:13 | Pass bxPrivate (not publicGroup) into InitBookingRouter and InitPaymentRouter | PH1-2 (same PR) | Unauthenticated POST /api/v1/booking returns 401; unauthenticated POST /api/v1/payment returns 401 | 1-2 | H (if done without PH1-2, bricks booking) | Revert both in same commit |
+| PH1-6 | Replace 0-sentinel scoping with default-deny scope | Doc1 P0-4; MC-2 | api/v1/payment/commission.go:44; service/payment/commission.go:70; service/payment/payout.go:180 | Require explicit Scope; zero scope panics in dev / returns 403 in prod; no "return everything" | PH1-1 | ListCommission with no agent scope returns 403, not all rows | 1-2 | M | Revert to sentinel behind flag |
+| PH1-7 | Gated signed one-time document URLs + audit | Doc1 P0-5; MC-7 (partial) | initialize/router.go:73 (already removed in PH0-1); service/booking/doc.go; api/v1/booking/doc.go; model/booking/document_access_log.go | Adopt support attachment pattern: signed expiring URLs, ownership check, audit row on every fetch; reject client-supplied FileURL or validate host | PH0-1 | Direct fetch without token returns 401; every fetch writes an audit row; test with two users | 4-6 | M | Fall back to gated download endpoint |
+| PH1-8 | DTO projection + PII masking | Doc1 §3.5, §6.2; S-7 | model/bxapi/response/agent_detail.go:23; service/bxapi/agent_detail.go; api/v1/dxapi/agent.go | Remove DxAgentProfile embed; explicit fields; mask passport/email per §6.2; drop CommissionPercent/SLAHours/ApprovedBy/RejectedReason from public payload | PH1-1 | Public agent-detail response contains no commission_percent, phone, licence number; vendor response masks passports | 3-5 | M (frontend may depend on leaked fields) | Keep old payload behind a versioned route temporarily |
+| PH1-9 | Password reset revokes sessions | Supp N10 | service/system/password_reset.go:60-73; sys_admin_profile.go:158-175 | On reset, blacklist tokens and clear Redis multipoint keys (mirror Logout) | PH1-2 | After reset, previously issued token returns 401 | 1-2 | M | Revert; sessions remain valid (old behaviour) |
+| PH1-10 | Rate limit + audit on public admin registration | Supp N1 | router/system/sys_admin_profile.go:15; service/system/sys_admin_profile.go:26-56; middleware/domain_token.go:20 | Add rate limit and audit row to registration; derive authority from row rather than hardcode | PH1-4 (optional) | Registration endpoint rate-limited; every registration writes an audit row | 1-2 | L | Revert middleware |
+| PH1-11 | Login timing leak fix (customer/agent) | Doc1 §3.6, §9.2 | service/bxapi/user.go:60-67; service/dxapi/agent.go:65-70 | Dummy bcrypt on not-found path to match admin login | none | Timing test shows no measurable difference between existing and missing accounts | 1 | L | Revert |
+| PH1-12 | Conformance tests for Phase 1 findings | Doc1 §6.3, §8 (tests) | tests/ (new) | Implement T-01..T-06 table-driven over routes | PH1-1..PH1-11 | All six tests green in CI | 3-5 | M | Remove tests (not recommended) |
+
+Phase rollback notes: Auth cutover (PH1-2/PH1-5) is the highest-risk change; keep a rollback branch with the old guards and a maintenance window. See §10 Phase 1.
+Phase exit checklist:
+- [ ] Customer token on admin route = 401 (T-03)
+- [ ] Agent token on customer route = 401
+- [ ] Unauthenticated customer write = 401 (T-04)
+- [ ] Cross-tenant reads = 404 (T-01, T-02)
+- [ ] Passport masking in vendor response (T-05)
+- [ ] Commission absent from public agent-detail (T-06)
+- [ ] Conformance tests T-01..T-06 green
+
+§5  PHASE 2 — COMMERCIAL MODEL + PAYMENT CORRECTNESS
+
+Phase header
+- Objective: Make money correct and auditable: versioned migrations + FKs, contract entity, payment redesign (MySQL truth, outbox, webhook inbox, reconciliation), fix all ten §5.2 logic errors, PII encryption, and close the supplementary P1/P2 cleanup items. Financial tables become append-only with reversals.
+- Duration estimate: 4-5 engineer-weeks.
+- Entry criteria: Phase 1 exit criteria met; D2 and D5 resolved (defaults: Mongo as projection, goose).
+- Exit criteria: (a) migrations versioned and applied; (b) booking_id unique on payment_transactions; (c) webhook replay produces no duplicate ledger event (T-07); (d) refund reverses commission and invalidates prepared payout (T-08); (e) PII encrypted at rest; (f) conformance tests T-07..T-09 green.
+- Blocking decisions: D2, D5.
+- What does NOT happen in this phase: no HR, no search index, no vendor API credentials, no recommendation personalisation, no new product features.
+
+Task table
+
+| Task ID | Title | Closes findings | Files / areas | Change intent | Dependency | Acceptance test | Effort (eng-days) | Risk (L/M/H) | Rollback |
+|---|---|---|---|---|---|---|---|---|---|
+| PH2-1 | Versioned migrations + FKs on 12 critical relations | Doc1 §4.3, §10 item 9; MC-20; DR-1, DR-7 | initialize/gorm_biz.go (AutoMigrate); initialize/ensure_tables.go; new migrations dir | Replace AutoMigrate with goose migrations; add FKs on bookings→package/agent, payments→booking, payouts→booking, commissions→booking/agent, etc. | D5 | Migration up/down tested on a copy of prod; FK violations fail loudly | 5-8 | H (data migration risk) | Run down migration; keep AutoMigrate behind flag for one release |
+| PH2-2 | Contract entity + commission resolution reads contract | Doc1 §10 item 6; MC-4; DR-4 (partial) | new model/contract/*, service/contract/*; dx_agent_profile.commission_percent; commission_records | Add Contract (version, effective_from, commission_bps, terms, signed_by); commission resolution reads active contract; snapshot contract_id on payments | PH2-1 | Commission for a booking resolves to the contract active on its date; override requires contract permission | 8-12 | H (commercial core) | Keep column fallback for one release |
+| PH2-3 | Payment redesign: MySQL truth, outbox, webhook inbox, reconciliation | Doc1 §5.1, §10 item 7; MC-8 (payment part), MC-9, MC-10, MC-11; §5.2 #1,#2,#3,#7 | service/payment/payment.go; model/payment/*; model/outbox/*; model/webhook/*; service/payment/reconcile.go; initialize/timer.go | MySQL as state machine; outbox in same transaction; webhook_events with unique event_id (insert-or-ignore); full event coverage (succeeded/failed/canceled/refunded/dispute); nightly reconciliation; Mongo becomes projection only | D2, PH2-1 | Webhook replay produces no duplicate ledger event (T-07); reconciliation job runs and reports exceptions | 10-15 | H (money path) | Keep old path behind flag for one release; reconcile before cutover |
+| PH2-4 | Fix ten §5.2 logic errors | Doc1 §5.2 #1-#10; S-11; DR-3 | service/payment/payment.go; service/payment/commission.go; service/payment/payout.go | Implement items 1-10: event coverage, dedupe, amount/currency check, capture error handling, fee snapshot, transactional capture, refund reversal + payout invalidation, uncapped override guard, explicit verification flag | PH2-3 | Refund reverses commission and invalidates prepared payout (T-08); override rejects >10000 bps | 6-10 | H | Revert commit; re-run reconciliation |
+| PH2-5 | PII field encryption AES-GCM + KMS + per-row key id | Doc1 §8/§9; MC-6; S-5 | rewrite utils/crypto/field.go; GORM Serializer on PII columns; model/booking/traveler* | AES-GCM with KMS/env key and key id per row; encrypt passport/phone/email at rest; GORM Serializer | PH0-4 | Stored passport column is ciphertext; decryption works in tests; key rotation tested | 8-12 | H (data migration) | Keep plaintext column shadow for one release |
+| PH2-6 | Fix N2 recipientEmail | Supp N2 | service/engage/notification.go:236-242; service/support/push/tokens.go:13-24 | recipientEmail must respect RecipientType (customer vs staff), mirroring push guard | none | Staff-targeted notification never emailed to a customer address | 1-2 | M | Revert |
+| PH2-7 | Fix N3 R2 adapter | Supp N3 | utils/upload/cloudflare_r2.go:22-26,56-64 | Add extension/content-type allowlist; DeleteFile uses R2 session, not aws newSession | none | Upload rejects bad types; delete removes object from R2 bucket | 1-2 | M | Revert |
+| PH2-8 | Fix N14 hold lock + indefinite extension | Supp N14 | service/booking/hold.go (SetHold, ReleaseExpiredHolds) | Add ownership token + lock on SetHold; prevent indefinite re-issue; lock ReleaseExpiredHolds | PH1-1 (scope) | Re-issuing hold does not extend beyond policy; concurrent holds serialized | 2-3 | M (money path if holds used) | Revert; promote to P1 if holds used in prod |
+| PH2-9 | Fix N15 dispute Resolve side effects | Supp N15 | service/booking/dispute.go (Resolve) | Emit audit/timeline event; update booking/refund state per resolution | PH2-4 (refund path) | Resolve writes audit row and updates linked booking/refund | 1-2 | M | Revert |
+| PH2-10 | Remove dead shortcut keys | Supp N5 | service/system/sys_operation_record.go:118-140 | Delete GVA leftover shortcut seed rows for non-existent routes | none | No shortcut rows for /orderPayout routes | 0.5 | L | Revert seed |
+| PH2-11 | Quote SQL identifiers in auto-code | Supp N6 | service/system/sys_auto_code_sqlite.go:82 | Validate/quote tableName before PRAGMA interpolation | none | Identifier with injection attempt rejected | 0.5-1 | L | Revert |
+| PH2-12 | Fix Casbin enforcer cache + nil handling | Supp N7 | service/system/sys_casbin.go:139-160; middleware/casbin_rbac.go:25-26 | Reduce cache TTL or invalidate on policy change; Casbin() must not return nil deref (fail closed with 500 + log) | PH1-4 | Policy change visible within cache window; enforcer init failure returns 500 not panic | 1-2 | M | Revert |
+| PH2-13 | Prevent initdb from rotating JWT key | Supp N8 | sys_initdb_*.go (e.g. sys_initdb_mysql.go:36) | Do not rewrite JWT.SigningKey in WriteConfig; require explicit confirmation | PH1-2 | Initdb run leaves signing key unchanged | 1-2 | M (breaks all tokens if run) | Revert; rotate key manually if needed |
+| PH2-14 | Guard SetSelfInfo mass-assignment | Supp N9 | service/system/sys_admin_profile.go:108-124 | Allowlist updatable fields; ignore role/authority/department changes | none | Request with role field is ignored | 0.5-1 | L | Revert |
+| PH2-15 | Fix TOTP accepts 0 | Supp N11 | utils/google/auth.go (VerifyCode/getCode) | Return error on base32 decode failure instead of 0; reject 0 as a code | none | Malformed secret returns error, not valid | 0.5 | L | Revert |
+| PH2-16 | Fix captcha key-prefix | Supp N12 | utils/captcha/redis.go:36-56 | Make Get/Set key prefixes consistent | none | Direct Get returns stored value | 0.5 | L | Revert |
+| PH2-17 | Server-side price authority | Supp N13; S-12 | service/catalog/customer_trip.go (~600); service/bxapi/home.go (buildHotelLevels) | Persist server-computed price; remove client EstimatedCost authority; separate mock pricing from fils conversion | none | Client-supplied price is ignored; server value used | 2-4 | M | Revert |
+| PH2-18 | booking_id unique + duplicate check inside lock | Doc1 §5.2 #4; DR-2; S-6 | model/payment/payment_transaction.go:13; service/payment/payment.go:70,79 | Make booking_id uniqueIndex; move duplicate check inside the lock | PH2-3 | Concurrent duplicate payments: one succeeds, one 409; T-09 green | 2-3 | H (money path) | Revert index (requires migration down) |
+| PH2-19 | Explicit payout verification flag | Doc1 §5.2 #10; S-11 | service/payment/payout.go:21,38-43 | Replace AdminNotes != "" with a verified boolean set by an authorised role | PH1-4 | Payout cannot be released by a note alone | 1-2 | M | Revert to note gate |
+| PH2-20 | Financial tables append-only with reversals | Doc1 §4.3; DR-3, DR-4, DR-6 | model/booking/*, model/payment/* (soft delete); commission_records; payouts | Remove soft delete from financial/history rows; add reversal entries instead of in-place updates | PH2-1 | No soft-deleted financial row; reversal entry created on refund/override | 3-5 | H | Revert migration (data loss risk) |
+| PH2-21 | Fix NetProfit sign | Doc1 §3.6 | service/analytics/analytics.go | NetProfit = Commission - PSP fees - Refunds (fees are cost) | none | Dashboard metric matches reconciliation | 0.5-1 | L | Revert |
+| PH2-22 | Transactional total_spend update | Doc1 §3.6 | service/payment/payment.go; model/bxapi/bx_user_profile.go | Update total_spend inside the payment transaction, not via UpdateColumn outside | PH2-3 | total_spend matches sum of captured payments in test | 1-2 | M | Revert |
+
+Phase rollback notes: Payment redesign (PH2-3) requires a reconciliation pass before cutover and a rollback flag. See §10 Phase 2.
+Phase exit checklist:
+- [ ] Versioned migrations applied; AutoMigrate removed from boot
+- [ ] FKs on 12 critical relations
+- [ ] booking_id unique on payment_transactions (T-09)
+- [ ] Webhook replay no duplicate ledger event (T-07)
+- [ ] Refund reverses commission + invalidates payout (T-08)
+- [ ] PII encrypted at rest
+- [ ] Conformance tests T-07..T-09 green
+
+§6  PHASE 3 — GA HARDENING + VENDOR / INTEGRATION
+
+Phase header
+- Objective: Make the platform operable and vendor-ready: vendor API credentials, payment links, search index with keyset pagination, observability, notification queue, personalised recommendations with leader election, secrets management, general idempotency/rate-limiting, PII access audit, structured audit log, and cookie/CSRF hardening.
+- Duration estimate: 4 engineer-weeks.
+- Entry criteria: Phase 2 exit criteria met.
+- Exit criteria: (a) vendor can authenticate via API key; (b) payment link end-to-end works; (c) search uses the index with keyset pagination; (d) request id propagated in logs; (e) notification retry queue operational; (f) GenerateDue runs once per interval across replicas.
+- Blocking decisions: none new (D1-D5 already resolved).
+- What does NOT happen in this phase: no HR/salary, no new payment providers beyond coverage, no mobile app, no frontend.
+
+Task table
+
+| Task ID | Title | Closes findings | Files / areas | Change intent | Dependency | Acceptance test | Effort (eng-days) | Risk (L/M/H) | Rollback |
+|---|---|---|---|---|---|---|---|---|---|
+| PH3-1 | Vendor API credentials + ApiKeyAuth + per-key limits | MC-13; Doc1 §4.2 | new model/vendor/api_key.go; middleware/ApiKeyAuth; rate limiter | Add ApiClient/ApiKey entity; signed machine auth; per-key rate limits | PH1-1 (principal) | Vendor API call with valid key returns 200; invalid/revoked key returns 401; per-key limit enforced | 4-6 | M | Revert middleware |
+| PH3-2 | Payment link service | MC-12; Doc1 §4.2 | new model/payment/payment_link.go; service/payment/link.go; public GET /pay/:token | Tokenised shareable URL with expiry/revocation; resolves to a payment intent | PH2-3 | Generated link pays a booking end-to-end; expired/revoked link returns 410 | 4-6 | M | Disable route |
+| PH3-3 | Search index + indexer + keyset pagination | MC-14, MC-15; Doc1 §8 | service/search/*; new indexer; initialize/ | Add Meilisearch/OpenSearch index for package/trip/agent/city; indexer driven by outbox; keyset pagination; hydrate prices from MySQL | PH2-3 (outbox) | Admin/customer search returns indexed results; pagination stable under data shifts | 8-12 | M (infra dependency) | Fall back to LIKE + offset |
+| PH3-4 | Observability: request id + OpenTelemetry | MC-21; Doc1 §7 | middleware/request_id.go; core/* | Propagate request id into zap; add traces/metrics | none | Log lines include request_id; trace spans for payment flow | 3-5 | L | Revert middleware |
+| PH3-5 | Notification queue + retry | MC-17; Doc1 §3.6; N2 (via PH2-6) | service/engage/dispatch/*; outbox consumer | Move delivery to a queue with retry/backoff/DLQ; SMTP failure no longer drops the message | PH2-3 (outbox) | Failed SMTP delivery retries and eventually DLQs; success logged | 4-6 | M | Fall back to sync send |
+| PH3-6 | Recommendation personalisation + leader election | MC-18; Doc1 §8.4 | service/recommendation/features.go; GenerateDue; initialize/timer.go | Per-user features from bookings/wishlist/events fed into buildCandidates; leader election so GenerateDue runs once per interval | PH2-3 (events) | GenerateDue executes once per interval across N replicas | 6-8 | M (LLM budget) | Disable personalisation flag |
+| PH3-7 | Secrets management out of source | MC-22; Doc1 §7, §9.1 | config/*; core/viper.go | Remove secrets from config files; load from secret store; rotate AES key via KMS | PH0-3 | No secret in tracked files; app boots from secret store | 2-4 | M | Revert to env files |
+| PH3-8 | General rate limiting (Redis) | MC-16; Doc1 §3.3 | middleware/* (Redis limiter) | Per-principal + route-class limits, applied beyond auth | PH1-1 | Limit exceeded returns 429; multi-replica shares budget | 3-5 | M | Revert to in-process |
+| PH3-9 | General PII access audit | MC-7 | extend document_access_log → pii_access_log | Log principal, purpose, field, hash on every PII read | PH2-5 | PII read writes an audit row | 3-5 | M | Revert |
+| PH3-10 | Structured audit log | MC-19; Doc1 §7 | new model/audit/*; middleware/audit.go | Write principal + before/after for sensitive mutations | PH1-1 | Mutation writes an audit row with principal | 3-5 | M | Revert |
+| PH3-11 | General idempotency layer | MC-8 (non-payment) | utils/idempotency.go; model/idempotency/*; middleware | Idempotency-Key on POSTs, persisted with unique (actor, key) | PH1-1 | Replay returns original response, no duplicate write | 4-6 | M | Revert middleware |
+| PH3-12 | Cursor pagination helper | MC-15 | utils/paginate.go | Keyset helper for ledgers/lists | none | Cursor pagination stable under concurrent inserts | 2-3 | L | Revert to offset |
+| PH3-13 | Vendor self-service profile update | Doc1 §1, §3.5 | api/v1/dxapi/agent.go; service/dxapi/agent.go; router/dxapi/agent.go:19-27 | Add update endpoint with field-level visibility and audit | PH1-8, PH3-10 | Vendor can update allowed fields; internal fields rejected | 3-5 | M | Revert route |
+| PH3-14 | Cookie flags + CSRF hardening | S-1; Doc1 §9.2 | utils/claims.go:21,26 | Secure + HttpOnly + SameSite on cookies; CSRF token for state-changing posts | PH1-2 | Cookies have Secure/HttpOnly/SameSite; CSRF missing returns 403 | 2-3 | M | Revert flags |
+| PH3-15 | limit_ip returns 429 | S-3 | middleware/limit_ip.go:27 | Return HTTP 429 instead of 200 on throttle | none | Throttled request returns 429 | 0.5 | L | Revert |
+
+Phase rollback notes: Search index (PH3-3) and observability (PH3-4) are additive; vendor credentials (PH3-1) gate new functionality only. See §10 Phase 3.
+Phase exit checklist:
+- [ ] Vendor API key auth works (T-10)
+- [ ] Payment link end-to-end (T-11)
+- [ ] Search uses index + keyset pagination (T-12)
+- [ ] Request id in logs (T-13)
+- [ ] Notification retry queue operational
+- [ ] GenerateDue runs once per interval across replicas
+
+§7  PHASE 4 — HR DOMAIN
+
+Phase header
+- Objective: Add the HR domain only after D1 is shipped: department tree, employee record, salary, payslip, with Casbin isolation and a separate signing audience. No salary data may exist in the current schema before D1 ships.
+- Duration estimate: 3-5 engineer-weeks (depends on D1 choice).
+- Entry criteria: Phase 3 exit criteria met; D1 resolved.
+- Exit criteria: (a) D1 implemented; (b) department tree + employee + salary + payslip operational; (c) HR Casbin roles isolated; (d) HR conformance tests green; (e) no salary data in pre-D1 schema.
+- Blocking decisions: D1.
+- What does NOT happen in this phase: no changes to payment/commercial core, no frontend, no payroll provider integration beyond payslip generation.
+
+Task table
+
+| Task ID | Title | Closes findings | Files / areas | Change intent | Dependency | Acceptance test | Effort (eng-days) | Risk (L/M/H) | Rollback |
+|---|---|---|---|---|---|---|---|---|---|
+| PH4-1 | Execute D1 (HR separation) | Doc1 §10 item 10; DR-5; MC-5 | new binary or new auth domain + key + Casbin domain | Implement the chosen separation: separate binary OR separate authority domain/audience/key | D1 | HR token rejected by vendor/admin guards; HR routes require HR audience | 6-20 (range; depends on D1) | H (identity boundary) | Revert to single domain (not recommended) |
+| PH4-2 | Department tree | Doc1 §4.2; MC-5 | new model/hr/department.go; service/hr/* | Department entity with parent, manager, cost centre; scoping by department | PH4-1 | Department CRUD + tree query; manager scoping enforced | 4-6 | M | Revert migration |
+| PH4-3 | Employee record | Doc1 §4.2; MC-5 | new model/hr/employee.go; service/hr/* | Separate person from account; link to sys_admin_profile where applicable | PH4-1, PH4-2 | Employee CRUD; no duplicate account confusion | 4-6 | M | Revert migration |
+| PH4-4 | Salary + Payslip | Doc1 §4.2; MC-5 | new model/hr/salary.go, payslip.go; service/hr/* | Salary and payslip generation; immutable once issued | PH4-1..PH4-3 | Payslip generated and retrievable by authorised HR/CEO only | 6-10 | H (PII/financial) | Revert migration |
+| PH4-5 | HR Casbin isolation + conformance tests | Doc1 §6.2 (salary row); MC-5 | Casbin policies; tests | HR roles (hr_admin, hr_viewer, ceo) with no vendor access; HR signing audience enforced; conformance tests | PH4-1..PH4-4 | Vendor token cannot read salary (404/401); HR conformance tests green | 3-5 | H | Revert policies |
+| PH4-6 | Guard: no salary data in pre-D1 schema | Doc1 §10 item 10 | migration review checklist | Block any migration adding salary columns until PH4-1 exits | PH4-1 | CI check fails if salary column added before PH4-1 | 0.5 | L | N/A |
+
+Phase rollback notes: HR is additive behind D1; if D1 is option B, rollback keeps HR routes disabled. See §10 Phase 4.
+Phase exit checklist:
+- [ ] D1 implemented
+- [ ] Department/employee/salary/payslip operational
+- [ ] HR Casbin roles isolated
+- [ ] HR conformance tests green
+- [ ] No salary data in pre-D1 schema
+
+§8  CONFORMANCE TEST MATRIX
+
+| Test ID | Surface (route / file) | Scenario | Expected | Phase |
+|---|---|---|---|---|
+| T-01 | GET /api/v1/booking/detail (agent routes) | Agent A requests agent B's booking | 404 | PH1 |
+| T-02 | GET /api/v1/booking/detail (customer routes) | Customer C requests customer D's booking | 404 | PH1 |
+| T-03 | POST /api/v1/payment/commission/override | Customer token on admin route | 401 | PH1 |
+| T-04 | POST /api/v1/booking | Unauthenticated write on customer route | 401 | PH1 |
+| T-05 | GET public agent-detail | Vendor response contains passport | masked/absent | PH1 |
+| T-06 | GET public agent-detail | Response contains commission_percent | absent | PH1 |
+| T-07 | POST provider webhook (replay) | Same event delivered twice | No duplicate ledger event; second returns 200 idempotent | PH2 |
+| T-08 | POST refund | Refund after payout prepared | Commission reversed; payout invalidated | PH2 |
+| T-09 | payment_transactions | Two payments for one booking | DB rejects second (unique violation) | PH2 |
+| T-10 | Vendor API endpoint | Valid/invalid/revoked API key | 200 / 401 / 401 | PH3 |
+| T-11 | GET /pay/:token | Expired or revoked link | 410 | PH3 |
+| T-12 | GET /api/v1/catalog/public/search | Paginate under concurrent inserts | Stable keyset pagination, no duplicates/skips | PH3 |
+| T-13 | Any route | Request id present | Log line contains request_id | PH3 |
+| T-14 | GET upload URL | Direct fetch without token | 401/404 | PH0/PH1 |
+| T-15 | Announcement datasource | Unauthenticated call | 404/401 | PH0 |
+| T-16 | Password reset flow | Use old token after reset | 401 | PH1 |
+| T-17 | Hold endpoint | Re-issue hold to extend window | Rejected or capped | PH2 |
+| T-18 | Dispute Resolve | Resolve a dispute | Audit row + booking/refund updated | PH2 |
+| T-19 | R2 delete | Delete an object | Object removed from R2 bucket | PH2 |
+| T-20 | Notification dispatch | Staff-targeted notification | Never emailed to customer address | PH2 |
+| T-21 | GenerateDue (2 replicas) | Cron interval elapses | Exactly one run | PH3 |
+| T-22 | HR routes | Vendor token reads salary | 401/404 | PH4 |
+| T-23 | Static FS | GET /uploads/known-file | 404/401 in prod | PH0 |
+| T-24 | Swagger | GET /swagger/index.html in prod | 404 | PH0 |
+| T-25 | Cookie flags | Inspect Set-Cookie | Secure, HttpOnly, SameSite present | PH3 |
+
+§9  GOVERNANCE MODEL
+
+- One PR per P0 finding. Each PR must close exactly one P0 (or a tightly coupled pair explicitly named in its title, e.g. P0-1+P0-2).
+- Test-fails-before / test-passes-after: every task that closes a finding must land with a test that fails on the pre-change code and passes after. The test is named in the task's "Acceptance test" column and listed in §8.
+- Phase exit gates are hard stops: Phase N+1 cannot start until every item in Phase N's exit checklist is demonstrably met and recorded. No exceptions, no parallel phase work.
+- Feature freeze until Phase 1 exits: no new product features, endpoints, or schema additions are merged while Phase 1 is open. Bug fixes to unrelated modules require architect approval.
+- Weekly review cadence: one standing review per week per active phase; review the exit checklist, blockers, and the P1 backlog.
+- P1 backlog tracked separately: Supp N2/N3/N4 and all P2 findings are tracked in a separate backlog with owners and due dates; they do not block phase gates unless promoted. Promotion criteria: money path, PII exposure, or production usage.
+- Traceability: every merged PR references the Task ID(s) it closes; every Task ID references the finding ID(s). Orphan tasks or findings are a plan defect.
+
+§10  ROLLBACK AND SAFETY NOTES
+
+Phase 0:
+- What can go wrong: secret rotation mis-ordered causing outage; clients relying on direct upload URLs break.
+- How to roll back: revert code commits; keep old credentials valid for 24h during rotation.
+- What cannot be safely reversed: a rotated secret cannot be un-rotated; treat as one-way.
+- Data to back up first: config files, upload store listing, DB credential map.
+
+Phase 1:
+- What can go wrong: auth cutover breaks all sessions (D4); customer booking/payment surface breaks if PH1-5 lands without PH1-2.
+- How to roll back: revert PH1-2 and PH1-5 in the same commit; keep a rollback branch with old guards; re-issue tokens.
+- What cannot be safely reversed: issued tokens under the new scheme cannot be downgraded; plan a maintenance window.
+- Data to back up first: user/agent/admin tables, token blacklist, Redis multipoint keys.
+
+Phase 2:
+- What can go wrong: migration failure on prod data; payment redesign cutover divergence; PII encryption migration corrupting rows.
+- How to roll back: run down migrations; keep old payment path behind a flag; reconcile before cutover.
+- What cannot be safely reversed: encrypted PII columns cannot be trivially decrypted without key; keep shadow plaintext column for one release.
+- Data to back up first: full DB dump, payment_transactions, commission_records, payouts, refunds, bookings, Mongo ledger dump.
+
+Phase 3:
+- What can go wrong: search index lag causing stale results; notification queue backlog; leader election split-brain.
+- How to roll back: fall back to LIKE + offset; disable queue and send sync; disable personalisation flag.
+- What cannot be safely reversed: none irreversible; all additive.
+- Data to back up first: search index snapshot, notification queue state.
+
+Phase 4:
+- What can go wrong: HR data leaks into vendor plane if D1 is mis-implemented; salary PII breach.
+- How to roll back: disable HR routes; revert HR migrations.
+- What cannot be safely reversed: salary data, once created, must be erased not just hidden; treat as permanent.
+- Data to back up first: HR tables, audit logs, Casbin policies.
+
+§11  OPEN GAPS
+
+- Document 2 (executive summary) not located in doc store; §5 cross-check in Doc3 is [UNVERIFIED — carried forward]. No disagreement asserted. Locate and re-run the cross-check when found.
+- C1 wording correction: Doc1 claimed zero grep hits for vendor/tenant/salary/payroll/contract/data_scope; corrected to 4 substring hits (salary_certificate, tenancy_contract seed rows + 2 prose). Substance stands (no multi-tenant or payroll domain). No plan item depends on the original wording.
+- N14 promoted to P1 if hold windows are used in production (default P2).
+- N4 is P1; if the announcement plugin is enabled in any deployment, treat as P0 and execute PH0-2 first.
+- utils/upload/cloud/ does not exist (C2); adapters are flat under utils/upload/. No plan item references the cloud/ path.
+- Redlock ownership-token defect reclassified as dead code (C9); utils/redlock.go deleted in PH0-5. Not a live blocker.
+- CORS allow-credentials/origins not verified (Doc1 §3.3) — add to PH3-14 verification.
+- PayPal webhook signature verification not line-read (Doc1 §9.1) — verify during PH2-3.
+- OperationRecord logs request bodies if mounted (Doc1 §3.3) — verify it is not mounted on payment/KYC routes during PH2-3.
+- Mongo init failure does not fail closed (Doc1 §3.1) — address in PH2-3 (payment routes gate on Mongo health) or retire per D2.
+- go 1.26.0 toolchain verification (Doc1 §3.1) — confirm CI image before Phase 1.
+- Any finding not listed in §2 with an owner is a defect in this plan; report it before starting the next phase.
+================================================================================

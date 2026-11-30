@@ -34,7 +34,7 @@ func (s *info) DeleteInfoByIds(IDs []string) (err error) {
 // UpdateInfo Update announcement record
 // Author [mo7amed4522](https://github.com/mo7amed4522)
 func (s *info) UpdateInfo(info model.Info) (err error) {
-	err = global.GVA_DB.Model(&model.Info{}).Where("id = ?", info.CreatedAt).Updates(&info).Error
+	err = global.GVA_DB.Model(&model.Info{}).Where("id = ?", info.ID).Updates(&info).Error
 	return err
 }
 
@@ -67,12 +67,4 @@ func (s *info) GetInfoInfoList(info request.InfoSearch) (list []model.Info, tota
 	}
 	err = db.Find(&infos).Error
 	return infos, total, err
-}
-func (s *info) GetInfoDataSource() (res map[string][]map[string]any, err error) {
-	res = make(map[string][]map[string]any)
-
-	userID := make([]map[string]any, 0)
-	global.GVA_DB.Table("sys_users").Select("nick_name as label,id as value").Scan(&userID)
-	res["userID"] = userID
-	return
 }
