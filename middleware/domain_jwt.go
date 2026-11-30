@@ -20,15 +20,15 @@ const (
 )
 
 func BxDomainJWTAuth() gin.HandlerFunc {
-	return domainJWTAuth(BxTokenHeader, "bxClaims", "bxUserID")
+	return domainJWTAuth(BxTokenHeader, "bxClaims", "bxUserID", utils.PrincipalNone)
 }
 
 func ManageJWTAuth() gin.HandlerFunc {
-	return domainJWTAuth(ManageTokenHeader, "manageClaims", "manageUserID")
+	return domainJWTAuth(ManageTokenHeader, "manageClaims", "manageUserID", utils.PrincipalNone)
 }
 
 func SystemJWTAuth() gin.HandlerFunc {
-	return domainJWTAuth(SystemTokenHeader, "claims", "systemUserID")
+	return domainJWTAuth(SystemTokenHeader, "claims", "systemUserID", utils.PrincipalSystemAdmin)
 }
 
 // SupportJWTAuth accepts either a customer X-token or a staff S-token. Routes that both sides
@@ -50,7 +50,11 @@ func SupportJWTAuth() gin.HandlerFunc {
 	}
 }
 
-func domainJWTAuth(headerName, claimsKey, userIDKey string) gin.HandlerFunc {
+// domainJWTAuth builds a domain-scoped JWT guard. principalType names the actor
+// space the guard resolves; PH1-1 only wires the system (admin) guard, so the
+// agent and customer guards pass utils.PrincipalNone and keep their behaviour
+// unchanged until PH1-2/PH1-3 add them.
+func domainJWTAuth(headerName, claimsKey, userIDKey string, principalType utils.PrincipalType) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token := c.GetHeader(headerName)
 		if token == "" {
@@ -93,6 +97,15 @@ func domainJWTAuth(headerName, claimsKey, userIDKey string) gin.HandlerFunc {
 		}
 		c.Set(claimsKey, claims)
 		c.Set(userIDKey, claims.BaseClaims.ID)
+		// Tag the request with a typed principal so downstream code can tell the
+		// admin/agent/customer id spaces apart instead of comparing bare integers.
+		if principalType != utils.PrincipalNone {
+			utils.SetPrincipal(c, utils.Principal{
+				Type:        principalType,
+				ID:          claims.BaseClaims.ID,
+				AuthorityID: claims.AuthorityId,
+			})
+		}
 		c.Next()
 	}
 }
