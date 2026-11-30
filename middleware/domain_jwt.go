@@ -19,16 +19,22 @@ const (
 	SystemTokenHeader = "S-token"
 )
 
+// BxDomainJWTAuth guards the customer (X-token) domain: customer signing key,
+// BxAPI audience, PrincipalCustomer.
 func BxDomainJWTAuth() gin.HandlerFunc {
-	return domainJWTAuth(BxTokenHeader, "bxClaims", "bxUserID", utils.PrincipalNone)
+	return domainJWTAuth(BxTokenHeader, "bxClaims", "bxUserID", utils.PrincipalCustomer, utils.NewCustomerJWT)
 }
 
+// ManageJWTAuth guards the agent (A-token) domain: agent signing key, AgentAPI
+// audience, PrincipalAgent. It is the agent guard, never the admin one.
 func ManageJWTAuth() gin.HandlerFunc {
-	return domainJWTAuth(ManageTokenHeader, "manageClaims", "manageUserID", utils.PrincipalNone)
+	return domainJWTAuth(ManageTokenHeader, "manageClaims", "manageUserID", utils.PrincipalAgent, utils.NewAgentJWT)
 }
 
+// SystemJWTAuth guards the admin (S-token) domain: system signing key, GVA
+// audience, PrincipalSystemAdmin.
 func SystemJWTAuth() gin.HandlerFunc {
-	return domainJWTAuth(SystemTokenHeader, "claims", "systemUserID", utils.PrincipalSystemAdmin)
+	return domainJWTAuth(SystemTokenHeader, "claims", "systemUserID", utils.PrincipalSystemAdmin, utils.NewJWT)
 }
 
 // SupportJWTAuth accepts either a customer X-token or a staff S-token. Routes that both sides
@@ -51,10 +57,10 @@ func SupportJWTAuth() gin.HandlerFunc {
 }
 
 // domainJWTAuth builds a domain-scoped JWT guard. principalType names the actor
-// space the guard resolves; PH1-1 only wires the system (admin) guard, so the
-// agent and customer guards pass utils.PrincipalNone and keep their behaviour
-// unchanged until PH1-2/PH1-3 add them.
-func domainJWTAuth(headerName, claimsKey, userIDKey string, principalType utils.PrincipalType) gin.HandlerFunc {
+// space the guard resolves and parser supplies the parser holding that domain's
+// signing key and expected audience, so a token minted for one domain cannot be
+// verified by another domain's guard.
+func domainJWTAuth(headerName, claimsKey, userIDKey string, principalType utils.PrincipalType, parser func() *utils.JWT) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token := c.GetHeader(headerName)
 		if token == "" {
@@ -83,7 +89,7 @@ func domainJWTAuth(headerName, claimsKey, userIDKey string, principalType utils.
 			c.Abort()
 			return
 		}
-		j := utils.NewJWT()
+		j := parser()
 		claims, err := j.ParseToken(token)
 		if err != nil {
 			if errors.Is(err, utils.TokenExpired) {
@@ -91,7 +97,9 @@ func domainJWTAuth(headerName, claimsKey, userIDKey string, principalType utils.
 				c.Abort()
 				return
 			}
-			response.NoAuth(err.Error(), c)
+			// Generic message: never reveal whether the signature, audience,
+			// issuer or algorithm check failed (no oracle).
+			response.NoAuth("Not logged in or illegal access", c)
 			c.Abort()
 			return
 		}

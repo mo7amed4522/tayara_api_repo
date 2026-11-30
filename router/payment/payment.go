@@ -5,17 +5,21 @@ import "github.com/gin-gonic/gin"
 type PaymentRouter struct{}
 
 // InitPaymentRouter registers payment endpoints:
-//   - public  : create payment (buyer) + Stripe/PayPal webhooks (provider callbacks, no auth)
-//   - manage  : agent payout + earnings views
-//   - system  : capture, refund, payout prepare/pay + admin payout list (admin)
-func (r PaymentRouter) InitPaymentRouter(publicGroup, manageGroup, systemGroup *gin.RouterGroup) {
+//   - public   : Stripe/PayPal webhooks (provider callbacks, no user auth)
+//   - customer : create payment (buyer, X-token — PH1-5)
+//   - manage   : agent payout + earnings views
+//   - system   : capture, refund, payout prepare/pay + admin payout list (admin)
+func (r PaymentRouter) InitPaymentRouter(publicGroup, customerGroup, manageGroup, systemGroup *gin.RouterGroup) {
 	public := publicGroup.Group("api/v1/payment")
+	customer := customerGroup.Group("api/v1/payment")
 	manage := manageGroup.Group("api/v1/payment/payouts")
 	manageCommission := manageGroup.Group("api/v1/payment/commission")
 	system := systemGroup.Group("api/v1/payment")
 
 	{
-		public.POST("", paymentApi.CreatePayment)
+		// Buyer-initiated payment creation requires an authenticated customer.
+		customer.POST("", paymentApi.CreatePayment)
+		// Provider callbacks are unauthenticated by design (verified by signature).
 		public.POST("webhook/stripe", paymentApi.StripeWebhook)
 		public.POST("webhook/paypal", paymentApi.PayPalWebhook)
 	}

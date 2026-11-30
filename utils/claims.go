@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/mo7amed4522/tayara_api/constants"
 	"github.com/mo7amed4522/tayara_api/global"
 	bxapiReq "github.com/mo7amed4522/tayara_api/model/bxapi/request"
 	"github.com/mo7amed4522/tayara_api/model/system"
@@ -144,7 +145,25 @@ func LoginToken(user system.Login) (token string, claims systemReq.CustomClaims,
 // id (sub = authorityId), so every login should pass its role constant. Callers that don't care
 // about enforcement may use LoginToken (authority 0).
 func LoginTokenWithAuthority(user system.Login, authorityID uint) (token string, claims systemReq.CustomClaims, err error) {
-	j := &JWT{SigningKey: []byte(global.GVA_CONFIG.JWT.SigningKey)} // Unique signature
+	// Admin/system domain: the S-token signing key and the admin audience.
+	return loginTokenWith(user, authorityID, NewJWT())
+}
+
+// LoginCustomerToken mints an X-token for an end user: the customer signing key
+// and the BxAPI audience. Only BxDomainJWTAuth can verify the result.
+func LoginCustomerToken(user system.Login) (token string, claims systemReq.CustomClaims, err error) {
+	return loginTokenWith(user, constants.AuthorityUser, NewCustomerJWT())
+}
+
+// LoginAgentToken mints an A-token for a travel agent: the agent signing key and
+// the AgentAPI audience. Only ManageJWTAuth can verify the result.
+func LoginAgentToken(user system.Login) (token string, claims systemReq.CustomClaims, err error) {
+	return loginTokenWith(user, constants.AuthorityAgent, NewAgentJWT())
+}
+
+// loginTokenWith is the single minting path shared by all three token families.
+// The caller decides the domain by choosing the JWT (key + audience).
+func loginTokenWith(user system.Login, authorityID uint, j *JWT) (token string, claims systemReq.CustomClaims, err error) {
 	claims = j.CreateClaims(systemReq.BaseClaims{
 		ID:          user.GetUserId(),
 		NickName:    user.GetNickname(),

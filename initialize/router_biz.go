@@ -41,10 +41,13 @@ func initBizRouter(routers ...*gin.RouterGroup) {
 	router.RouterGroupApp.Catalog.InitCustomTripRouter(publicGroup, managePrivate)
 
 	// booking lifecycle (user requests, agent reviews/offers, admin monitors/force-cancels)
-	router.RouterGroupApp.Booking.InitBookingRouter(publicGroup, managePrivate, systemPrivate)
+	// PH1-5: the buyer group is the customer guard (X-token), not publicGroup anymore.
+	router.RouterGroupApp.Booking.InitBookingRouter(bxPrivate, managePrivate, systemPrivate)
 
 	// payment (user opens payment + Stripe webhook; admin captures/refunds; agent payout views)
-	router.RouterGroupApp.Payment.InitPaymentRouter(publicGroup, managePrivate, systemPrivate)
+	// PH1-5: creating a payment moved behind the customer guard; the provider webhooks
+	// stay on publicGroup because Stripe/PayPal call them without a user token.
+	router.RouterGroupApp.Payment.InitPaymentRouter(publicGroup, bxPrivate, managePrivate, systemPrivate)
 
 	// engage (reviews, ads, notifications, wishlist/shares/coupons, devices)
 	router.RouterGroupApp.Engage.InitEngageRouter(publicGroup, bxPrivate, systemPrivate)

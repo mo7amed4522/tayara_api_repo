@@ -1,6 +1,8 @@
 # jwt configuration
 jwt:
-    signing-key: ${JWT_SIGNING_KEY:-tayara-local-dev-signing-key-do-not-use-in-prod}  # JWT signing key (>=32 chars, from env)
+    signing-key: ${JWT_SIGNING_KEY:-tayara-local-dev-signing-key-do-not-use-in-prod}  # S-token (admin) signing key (>=32 chars, from env)
+    customer-signing-key: ${JWT_CUSTOMER_SIGNING_KEY:-tayara-local-dev-customer-key-do-not-use-in-prod}  # X-token (customer) signing key (>=32 chars, from env)
+    agent-signing-key: ${JWT_AGENT_SIGNING_KEY:-tayara-local-dev-agent-key-do-not-use-in-prod}  # A-token (agent) signing key (>=32 chars, from env)
     expires-time: 7d                      # Token expiration: 7 days
     buffer-time: 5h                       # Refresh buffer: 5 hours
     issuer: tayara-api                    # Token issuer identifier
