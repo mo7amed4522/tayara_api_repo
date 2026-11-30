@@ -55,6 +55,8 @@ type Server struct {
 	Support SupportConfig `mapstructure:"support" json:"support" yaml:"support"`
 	// AI recommendation engine (LLM provider for offline/admin-generated picks)
 	LLM LLM `mapstructure:"llm" json:"llm" yaml:"llm"`
+	// Gated document download policy (signed-URL lifetime)
+	Storage StorageConfig `mapstructure:"storage" json:"storage" yaml:"storage"`
 }
 type OrderPay struct {
 	PayHost string `mapstructure:"payHost" json:"payHost" yaml:"payHost"`

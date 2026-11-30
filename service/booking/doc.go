@@ -4,12 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
 
 	"github.com/mo7amed4522/tayara_api/constants"
 	"github.com/mo7amed4522/tayara_api/global"
 	"github.com/mo7amed4522/tayara_api/model/booking"
 	"github.com/mo7amed4522/tayara_api/model/booking/request"
 	"github.com/mo7amed4522/tayara_api/utils"
+	"github.com/mo7amed4522/tayara_api/utils/signedurl"
 	"gorm.io/gorm"
 )
 
@@ -156,9 +161,17 @@ func (d DocServices) AdminReviewKYC(ctx context.Context, adminID uint, req reque
 }
 
 // UploadBookingDocument attaches a booking-level document (agent confirmation / issued ticket / KYC file).
+// The agent must own the booking: the actor cannot attach files to another agent's booking.
 func (d DocServices) UploadBookingDocument(ctx context.Context, actorType string, actorID uint, req request.BookingDocumentReq) error {
 	if global.GVA_DB == nil {
 		return errors.New("db not init")
+	}
+	var bk booking.Booking
+	if err := global.GVA_DB.Where("id = ? AND agent_id = ?", req.BookingID, actorID).First(&bk).Error; err != nil {
+		return errors.New("booking not found")
+	}
+	if req.FileURL == "" {
+		return errors.New("document storage key is empty")
 	}
 	doc := &booking.BookingDocument{
 		BookingID: req.BookingID, DocRole: req.DocRole, FileURL: req.FileURL,
@@ -293,6 +306,257 @@ func (d DocServices) DocumentAudit(req request.DocumentAuditReq) ([]booking.Docu
 		return nil, 0, 0, err
 	}
 	return list, pr.Total, pr.TotalPage, nil
+}
+
+// Document kinds a fetch token can address. They are separate tables with independent id
+// sequences, so a kind must travel with the id: the signed token carries both.
+const (
+	DocumentKindBooking  = "booking"
+	DocumentKindTraveler = "traveler"
+)
+
+// ErrDocumentNotFound means the document does not exist *within the caller's scope*. It is
+// deliberately the same error whether the row is missing or belongs to another tenant, so a
+// handler can answer 404 without revealing that the document exists.
+var ErrDocumentNotFound = errors.New("document not found")
+
+// DocumentRef is the minimal, server-resolved description of a document that a fetch needs.
+// StorageKey is an opaque storage key (never a URL the server follows).
+type DocumentRef struct {
+	Kind         string
+	ID           uint
+	BookingID    uint
+	StorageKey   string
+	MimeType     string
+	OriginalName string
+}
+
+// GetDocumentForFetch is the single authorization gate for every booking-document fetch.
+//
+// It re-checks ownership against current database state on every call (a valid token is never
+// proof of authorization), and it writes exactly one audit row per attempt, success or failure.
+// ScopeAll sees every document; ScopeCustomer/ScopeAgent see only documents whose booking is
+// owned by that id; anything else fails closed with utils.ErrUnscopedRead.
+func (d DocServices) GetDocumentForFetch(scope utils.Scope, kind string, documentID uint, purpose string) (DocumentRef, error) {
+	if err := scope.Check("booking.GetDocumentForFetch"); err != nil {
+		auditDocumentFetch(kind, documentID, 0, scope, purpose, false, "unscoped")
+		return DocumentRef{}, err
+	}
+	if !purposeMatchesScope(purpose, scope) {
+		auditDocumentFetch(kind, documentID, 0, scope, purpose, false, "purpose_mismatch")
+		return DocumentRef{}, utils.ErrUnscopedRead
+	}
+	ref, err := d.lookupDocumentForFetch(scope, kind, documentID)
+	if err != nil {
+		reason := "not_found"
+		if errors.Is(err, utils.ErrUnscopedRead) {
+			reason = "unscoped"
+		} else if !errors.Is(err, ErrDocumentNotFound) {
+			reason = "internal_error"
+		}
+		auditDocumentFetch(kind, documentID, 0, scope, purpose, false, reason)
+		return DocumentRef{}, err
+	}
+	auditDocumentFetch(kind, documentID, ref.BookingID, scope, purpose, true, "")
+	return ref, nil
+}
+
+// lookupDocumentForFetch applies the ownership predicate for the scope's kind.
+func (d DocServices) lookupDocumentForFetch(scope utils.Scope, kind string, documentID uint) (DocumentRef, error) {
+	if global.GVA_DB == nil {
+		return DocumentRef{}, errors.New("db not init")
+	}
+	if documentID == 0 {
+		return DocumentRef{}, ErrDocumentNotFound
+	}
+	switch kind {
+	case DocumentKindBooking:
+		var doc booking.BookingDocument
+		q := global.GVA_DB.Model(&booking.BookingDocument{})
+		switch scope.Kind {
+		case utils.ScopeAll:
+			// admin path: no join, the route role decides visibility
+		case utils.ScopeCustomer:
+			q = q.Joins("JOIN bookings ON bookings.id = booking_documents.booking_id").
+				Where("bookings.user_id = ?", scope.ID)
+		case utils.ScopeAgent:
+			q = q.Joins("JOIN bookings ON bookings.id = booking_documents.booking_id").
+				Where("bookings.agent_id = ?", scope.ID)
+		default:
+			return DocumentRef{}, utils.ErrUnscopedRead
+		}
+		if err := q.Where("booking_documents.id = ?", documentID).First(&doc).Error; err != nil {
+			return DocumentRef{}, ErrDocumentNotFound
+		}
+		return DocumentRef{
+			Kind: DocumentKindBooking, ID: doc.ID, BookingID: doc.BookingID,
+			StorageKey: doc.FileURL, MimeType: mimeForDocument(doc.OriginalName, ""),
+			OriginalName: doc.OriginalName,
+		}, nil
+
+	case DocumentKindTraveler:
+		var doc booking.TravelerDocument
+		q := global.GVA_DB.Model(&booking.TravelerDocument{}).
+			Joins("JOIN booking_travelers ON booking_travelers.id = traveler_documents.booking_traveler_id").
+			Joins("JOIN bookings ON bookings.id = booking_travelers.booking_id")
+		switch scope.Kind {
+		case utils.ScopeAll:
+		case utils.ScopeCustomer:
+			q = q.Where("bookings.user_id = ?", scope.ID)
+		case utils.ScopeAgent:
+			q = q.Where("bookings.agent_id = ?", scope.ID)
+		default:
+			return DocumentRef{}, utils.ErrUnscopedRead
+		}
+		if err := q.Where("traveler_documents.id = ?", documentID).First(&doc).Error; err != nil {
+			return DocumentRef{}, ErrDocumentNotFound
+		}
+		var tr booking.BookingTraveler
+		if err := global.GVA_DB.First(&tr, doc.BookingTravelerID).Error; err != nil {
+			return DocumentRef{}, ErrDocumentNotFound
+		}
+		return DocumentRef{
+			Kind: DocumentKindTraveler, ID: doc.ID, BookingID: tr.BookingID,
+			StorageKey: doc.FileURL, MimeType: mimeForDocument(doc.OriginalName, doc.MIME),
+			OriginalName: doc.OriginalName,
+		}, nil
+	default:
+		return DocumentRef{}, ErrDocumentNotFound
+	}
+}
+
+// purposeMatchesScope refuses a purpose that does not belong to the scope it was passed with,
+// so a token minted on a customer route can never be replayed as an admin fetch.
+func purposeMatchesScope(purpose string, scope utils.Scope) bool {
+	switch purpose {
+	case signedurl.PurposeCustomerFetch:
+		return scope.Kind == utils.ScopeCustomer
+	case signedurl.PurposeAgentFetch:
+		return scope.Kind == utils.ScopeAgent
+	case signedurl.PurposeAdminFetch:
+		return scope.Kind == utils.ScopeAll
+	default:
+		return false
+	}
+}
+
+// LogDocumentFetchFailure records a refused fetch that never reached the ownership gate (for
+// example a replayed single-use token), so every attempt still leaves an audit trail.
+func (d DocServices) LogDocumentFetchFailure(kind string, documentID uint, scope utils.Scope, purpose, reason string) {
+	auditDocumentFetch(kind, documentID, 0, scope, purpose, false, reason)
+}
+
+// auditDocumentFetch writes the one audit row per fetch attempt. It never records the token or
+// any document content: only who asked, what for, and whether it was allowed.
+func auditDocumentFetch(kind string, documentID, bookingID uint, scope utils.Scope, purpose string, success bool, reason string) {
+	if global.GVA_DB == nil {
+		return
+	}
+	var docID *uint
+	if documentID > 0 {
+		id := documentID
+		docID = &id
+	}
+	_ = global.GVA_DB.Create(&booking.DocumentAccessLog{
+		BookingID:     bookingID,
+		DocumentID:    docID,
+		DocumentKind:  kind,
+		ActorType:     actorTypeForScope(scope),
+		ActorID:       scope.ID,
+		Action:        "fetch",
+		Purpose:       purpose,
+		Success:       success,
+		FailureReason: reason,
+	}).Error
+}
+
+func actorTypeForScope(scope utils.Scope) string {
+	switch scope.Kind {
+	case utils.ScopeAll, utils.ScopeSelf:
+		return constants.TimelineActorAdmin
+	case utils.ScopeAgent:
+		return constants.TimelineActorAgent
+	case utils.ScopeCustomer:
+		return constants.TimelineActorUser
+	default:
+		return constants.TimelineActorSystem
+	}
+}
+
+// mimeForDocument returns the stored MIME when present, else derives it from the file name.
+func mimeForDocument(name, stored string) string {
+	if stored != "" {
+		return stored
+	}
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".png":
+		return "image/png"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".pdf":
+		return "application/pdf"
+	case ".doc":
+		return "application/msword"
+	case ".docx":
+		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	default:
+		return "application/octet-stream"
+	}
+}
+
+// LocalDocumentPath resolves a stored document key to an on-disk file path for local storage.
+// The key is treated as an opaque storage key: no HTTP request is made and no URL is followed,
+// and any key that escapes the storage root is refused.
+func LocalDocumentPath(storageKey string) (string, bool) {
+	if strings.ToLower(global.GVA_CONFIG.System.OssType) != "local" || storageKey == "" {
+		return "", false
+	}
+	key := storageKey
+	if i := strings.Index(key, "://"); i >= 0 {
+		scheme := strings.ToLower(key[:i])
+		if scheme != "http" && scheme != "https" {
+			return "", false
+		}
+		rest := key[i+3:]
+		j := strings.Index(rest, "/")
+		if j < 0 {
+			return "", false
+		}
+		key = rest[j+1:]
+	}
+	key = strings.TrimPrefix(key, "/")
+	if prefix := strings.Trim(global.GVA_CONFIG.Local.Path, "/"); prefix != "" {
+		if key == prefix {
+			return "", false
+		}
+		key = strings.TrimPrefix(key, prefix+"/")
+	}
+	key = path.Clean("/" + key)
+	if key == "/" || strings.HasPrefix(key, "/../") || key == "/.." {
+		return "", false
+	}
+	root := global.GVA_CONFIG.Local.StorePath
+	if root == "" {
+		return "", false
+	}
+	full := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(key, "/")))
+	absRoot, err1 := filepath.Abs(root)
+	absFull, err2 := filepath.Abs(full)
+	if err1 != nil || err2 != nil {
+		return "", false
+	}
+	if absFull != absRoot && !strings.HasPrefix(absFull, absRoot+string(os.PathSeparator)) {
+		return "", false
+	}
+	st, err := os.Stat(absFull)
+	if err != nil || st.IsDir() {
+		return "", false
+	}
+	return absFull, true
 }
 
 var _ = gorm.ErrRecordNotFound // keep gorm import available for future scoping helpers
