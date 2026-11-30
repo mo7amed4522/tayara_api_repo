@@ -88,6 +88,30 @@ func SetPrincipal(c *gin.Context, p Principal) {
 	c.Set(principalKey, p)
 }
 
+// GetPrincipalID returns the id of the authenticated principal when its type is
+// want, and reports false otherwise (including when no principal is set).
+//
+// It is the read site for handlers that require a specific actor domain: the
+// guard has already rejected any other token type, so a false result means the
+// request never passed the guard for this domain.
+func GetPrincipalID(c *gin.Context, want PrincipalType) (uint, bool) {
+	p, ok := GetPrincipal(c)
+	if !ok || p.Type != want {
+		return 0, false
+	}
+	return p.ID, true
+}
+
+// GetPrincipalAuthorityID returns the Casbin authority id of the stored principal,
+// or 0 when no principal is set.
+func GetPrincipalAuthorityID(c *gin.Context) uint {
+	p, ok := GetPrincipal(c)
+	if !ok {
+		return 0
+	}
+	return p.AuthorityID
+}
+
 // GetPrincipal returns the principal stored on the request context.
 //
 // It reports false when no principal was set such as on a public route. It never

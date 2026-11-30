@@ -144,7 +144,12 @@ func (AdminApi) UpdateChatSettings(c *gin.Context) {
 		response.FailWithError(response.ValidationErr(err.Error()), c)
 		return
 	}
-	if err := supportService.SettingsServices.Update(utils.GetUserID(c), req); err != nil {
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
+	if err := supportService.SettingsServices.Update(adminID, req); err != nil {
 		respondErr(err, c)
 		return
 	}
@@ -212,7 +217,7 @@ func (AdminApi) FaqStatus(c *gin.Context) {
 
 // requireAuthority gates admin-only handlers on the JWT authority id.
 func requireAuthority(c *gin.Context, authority uint) bool {
-	if utils.GetUserAuthorityId(c) != authority {
+	if utils.GetPrincipalAuthorityID(c) != authority {
 		response.FailWithError(response.ForbiddenErr("administrator only"), c)
 		return false
 	}

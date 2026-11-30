@@ -20,8 +20,8 @@ type BookingApi struct{}
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/booking [post]
 func (BookingApi) CreateBooking(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
-	if userID == 0 {
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
 		response.FailWithMessage("unauthorized user", c)
 		return
 	}
@@ -46,7 +46,11 @@ func (BookingApi) CreateBooking(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/booking/detail [get]
 func (BookingApi) GetOwnBooking(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	var idReq commonReq.GetById
 	if err := c.ShouldBindQuery(&idReq); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -68,7 +72,11 @@ func (BookingApi) GetOwnBooking(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/booking [get]
 func (BookingApi) ListOwnBookings(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	var req bookingReq.BookingPageReq
 	_ = c.ShouldBindQuery(&req)
 	list, total, totalPage, err := bookingService.BookingServices.ListOwnBookings(userID, req)
@@ -87,7 +95,11 @@ func (BookingApi) ListOwnBookings(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/booking/cancel [post]
 func (BookingApi) CancelBooking(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	var req bookingReq.CancelBookingReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -108,7 +120,11 @@ func (BookingApi) CancelBooking(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/booking/manage [get]
 func (BookingApi) ListAgentBookings(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var req bookingReq.BookingPageReq
 	_ = c.ShouldBindQuery(&req)
 	list, total, totalPage, err := bookingService.BookingServices.ListAgentBookings(agentID, req)
@@ -127,7 +143,11 @@ func (BookingApi) ListAgentBookings(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/booking/manage/detail [get]
 func (BookingApi) GetAgentBooking(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var idReq commonReq.GetById
 	if err := c.ShouldBindQuery(&idReq); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -149,7 +169,11 @@ func (BookingApi) GetAgentBooking(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/booking/manage/review [post]
 func (BookingApi) ReviewBooking(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var req bookingReq.CancelBookingReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -170,7 +194,11 @@ func (BookingApi) ReviewBooking(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/booking/manage/offer [post]
 func (BookingApi) SubmitOffer(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var req bookingReq.SubmitOfferReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -192,7 +220,11 @@ func (BookingApi) SubmitOffer(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/booking/manage/reject [post]
 func (BookingApi) RejectBooking(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var req bookingReq.RejectBookingReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -231,7 +263,11 @@ func (BookingApi) ListAllBookings(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/booking/admin/force-cancel [post]
 func (BookingApi) ForceCancel(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req bookingReq.CancelBookingReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)

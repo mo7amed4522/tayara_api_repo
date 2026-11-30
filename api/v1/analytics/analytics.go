@@ -60,7 +60,11 @@ func (AnalyticsApi) AdminBusiness(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/analytics/agent [get]
 func (AnalyticsApi) AgentOverview(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	card, err := analyticsService.AnalyticsServices.AgentCard(agentID)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)

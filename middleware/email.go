@@ -3,7 +3,6 @@ package middleware
 import (
 	"bytes"
 	"io"
-	"strconv"
 	"time"
 
 	"github.com/mo7amed4522/tayara_api/plugin/email/utils"
@@ -25,12 +24,7 @@ func ErrorToEmail() gin.HandlerFunc {
 		if claims.Username != "" {
 			username = claims.Username
 		} else {
-			id, _ := strconv.Atoi(c.Request.Header.Get("x-user-id"))
-			user, err := adminService.FindUserById(id)
-			if err != nil {
-				username = "Unknown"
-			}
-			username = user.Username
+			username = "Unknown"
 		}
 		body, _ := io.ReadAll(c.Request.Body)
 		// Rewrite the request body body back to the request body, ioutil.ReadAll will clear the data in c.Request.Body

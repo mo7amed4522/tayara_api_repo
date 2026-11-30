@@ -19,8 +19,8 @@ type CatalogApi struct{}
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/catalog/packages [post]
 func (CatalogApi) CreatePackage(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
-	if agentID == 0 {
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
 		response.FailWithMessage("unauthorized agent", c)
 		return
 	}
@@ -46,8 +46,8 @@ func (CatalogApi) CreatePackage(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/catalog/packages [put]
 func (CatalogApi) UpdatePackage(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
-	if agentID == 0 {
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
 		response.FailWithMessage("unauthorized agent", c)
 		return
 	}
@@ -73,7 +73,11 @@ func (CatalogApi) UpdatePackage(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/catalog/packages/submit [post]
 func (CatalogApi) SubmitForApproval(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var idReq commonReq.GetById
 	if err := c.ShouldBindQuery(&idReq); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -95,7 +99,11 @@ func (CatalogApi) SubmitForApproval(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/catalog/packages [delete]
 func (CatalogApi) DeletePackage(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var idReq commonReq.GetById
 	if err := c.ShouldBindQuery(&idReq); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -117,7 +125,11 @@ func (CatalogApi) DeletePackage(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/catalog/packages/detail [get]
 func (CatalogApi) GetOwnPackage(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var idReq commonReq.GetById
 	if err := c.ShouldBindQuery(&idReq); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -140,7 +152,11 @@ func (CatalogApi) GetOwnPackage(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/catalog/packages [get]
 func (CatalogApi) ListOwnPackages(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var req catalogReq.PackagePageReq
 	_ = c.ShouldBindQuery(&req)
 	list, total, totalPage, err := catalogService.PackageServices.ListOwnPackages(agentID, req)
@@ -160,8 +176,8 @@ func (CatalogApi) ListOwnPackages(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/catalog/public/packages [get]
 func (CatalogApi) ListPublicPackages(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
-	if agentID == 0 {
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
 		response.FailWithMessage("unauthorized agent", c)
 		return
 	}
@@ -180,8 +196,8 @@ func (CatalogApi) ListPublicPackages(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/catalog/public/packages/detail [get]
 func (CatalogApi) GetPublicPackage(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
-	if agentID == 0 {
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
 		response.FailWithMessage("unauthorized agent", c)
 		return
 	}
@@ -280,7 +296,11 @@ func (CatalogApi) AdminGetPackageDetail(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/catalog/admin/packages/status [put]
 func (CatalogApi) AdminSetStatus(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req catalogReq.PackageAdminStatusReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)

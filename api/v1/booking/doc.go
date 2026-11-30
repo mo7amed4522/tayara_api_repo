@@ -20,8 +20,8 @@ type DocApi struct{}
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/booking/documents [post]
 func (DocApi) SubmitDocuments(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
-	if userID == 0 {
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
 		response.FailWithMessage("unauthorized user", c)
 		return
 	}
@@ -45,7 +45,11 @@ func (DocApi) SubmitDocuments(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/booking/documents [get]
 func (DocApi) GetUserDocuments(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	var idReq commonReq.GetById
 	if err := c.ShouldBindQuery(&idReq); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -67,7 +71,11 @@ func (DocApi) GetUserDocuments(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/booking/manage/documents/review [post]
 func (DocApi) ApproveDocument(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var req bookingReq.ApproveDocumentReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -88,7 +96,11 @@ func (DocApi) ApproveDocument(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/booking/manage/documents [get]
 func (DocApi) AgentDocuments(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var idReq commonReq.GetById
 	if err := c.ShouldBindQuery(&idReq); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -111,7 +123,11 @@ func (DocApi) AgentDocuments(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/booking/manage/documents/upload [post]
 func (DocApi) UploadBookingDocument(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var req bookingReq.BookingDocumentReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -132,7 +148,11 @@ func (DocApi) UploadBookingDocument(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/booking/manage/process [post]
 func (DocApi) MarkProcessing(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var idReq commonReq.GetById
 	if err := c.ShouldBindQuery(&idReq); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -153,7 +173,11 @@ func (DocApi) MarkProcessing(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/booking/manage/issue [post]
 func (DocApi) IssueBooking(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var idReq commonReq.GetById
 	if err := c.ShouldBindQuery(&idReq); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -174,7 +198,11 @@ func (DocApi) IssueBooking(c *gin.Context) {
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/booking/manage/complete [post]
 func (DocApi) CompleteBooking(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var idReq commonReq.GetById
 	if err := c.ShouldBindQuery(&idReq); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -195,7 +223,11 @@ func (DocApi) CompleteBooking(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/booking/admin/kyc [post]
 func (DocApi) AdminReviewKYC(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req bookingReq.KYCReviewReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)

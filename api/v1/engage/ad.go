@@ -21,7 +21,11 @@ type AdApi struct{}
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/engage/ads [post]
 func (AdApi) CreateAd(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req engageReq.AdCreativeReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -44,7 +48,11 @@ func (AdApi) CreateAd(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/engage/ads [put]
 func (AdApi) UpdateAd(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req engageReq.AdCreativeReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -220,7 +228,9 @@ func (AdApi) RecordClick(c *gin.Context) {
 		return
 	}
 	var userID *uint
-	if id := utils.GetBxUserID(c); id > 0 {
+	// Public ad-click endpoint: the customer identity is optional, so an absent
+	// principal is a valid anonymous click rather than a 401.
+	if id, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer); ok && id > 0 {
 		uid := id
 		userID = &uid
 	}

@@ -28,7 +28,12 @@ func (RecommendationApi) CreateRecommendation(c *gin.Context) {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
-	rec, err := recommendationSvc.CreateRecommendation(req, utils.GetUserID(c))
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
+	rec, err := recommendationSvc.CreateRecommendation(req, adminID)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
@@ -176,7 +181,12 @@ func (RecommendationApi) Review(c *gin.Context) {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
-	if err := recommendationSvc.ReviewRecommendation(req.ID, utils.GetUserID(c), req.Action); err != nil {
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
+	if err := recommendationSvc.ReviewRecommendation(req.ID, adminID, req.Action); err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
@@ -198,7 +208,12 @@ func (RecommendationApi) BatchReview(c *gin.Context) {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
-	if err := recommendationSvc.BatchReview(req.IDs, utils.GetUserID(c), req.Action); err != nil {
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
+	if err := recommendationSvc.BatchReview(req.IDs, adminID, req.Action); err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
@@ -220,7 +235,12 @@ func (RecommendationApi) Generate(c *gin.Context) {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
-	run, err := recommendationSvc.TriggerGenerate(req.Placement, req.Audience, utils.GetUserID(c))
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
+	run, err := recommendationSvc.TriggerGenerate(req.Placement, req.Audience, adminID)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return

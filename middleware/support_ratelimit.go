@@ -31,11 +31,17 @@ func SupportRateLimit(bucket string, limit int, duration time.Duration) gin.Hand
 		return func(c *gin.Context) { c.Next() }
 	}
 	return func(c *gin.Context) {
-		actor := strconv.FormatUint(uint64(utils.GetBxUserID(c)), 10)
-		if actor == "0" {
-			actor = "s" + strconv.FormatUint(uint64(utils.GetUserID(c)), 10)
+		// Bucket by the authenticated principal, never by anything the client sets.
+		var actor string
+		if p, ok := utils.GetPrincipal(c); ok {
+			switch p.Type {
+			case utils.PrincipalCustomer:
+				actor = strconv.FormatUint(uint64(p.ID), 10)
+			case utils.PrincipalSystemAdmin:
+				actor = "s" + strconv.FormatUint(uint64(p.ID), 10)
+			}
 		}
-		if actor == "s0" {
+		if actor == "" {
 			// Unauthenticated callers share no identity, so fall back to the client IP instead of
 			// letting every anonymous request exhaust one global bucket.
 			actor = "ip:" + c.ClientIP()

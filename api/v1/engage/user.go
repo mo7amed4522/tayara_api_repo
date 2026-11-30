@@ -19,7 +19,11 @@ type UserEngageApi struct{}
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/engage/wishlist [post]
 func (UserEngageApi) ToggleWishlist(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	var req engageReq.WishlistToggleReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -43,7 +47,11 @@ func (UserEngageApi) ToggleWishlist(c *gin.Context) {
 //	@Success	200			{object}	response.Response
 //	@Router		/api/v1/engage/wishlist [get]
 func (UserEngageApi) ListWishlist(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	var pageInfo commonReq.PageInfo
 	if err := c.ShouldBindQuery(&pageInfo); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -72,7 +80,11 @@ func (UserEngageApi) ListWishlist(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/engage/share [post]
 func (UserEngageApi) RecordShare(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	var req engageReq.ShareReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -117,7 +129,11 @@ func (UserEngageApi) CreateCoupon(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/engage/coupons [get]
 func (UserEngageApi) ListCoupons(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	var req engageReq.CouponPageReq
 	_ = c.ShouldBindQuery(&req)
 	list, total, totalPage, err := engageService.UserEngageServices.ListCoupons(userID, req)
@@ -156,7 +172,11 @@ func (UserEngageApi) AdminListCoupons(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/engage/coupons/apply [post]
 func (UserEngageApi) ApplyCoupon(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	var req engageReq.ApplyCouponReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -179,7 +199,11 @@ func (UserEngageApi) ApplyCoupon(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/engage/devices [post]
 func (UserEngageApi) RegisterDeviceToken(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	var req engageReq.DeviceTokenReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -202,9 +226,9 @@ func (UserEngageApi) RegisterDeviceToken(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/push/token [post]
 func (UserEngageApi) UpsertPushToken(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
-	if userID == 0 {
-		response.FailWithMessage("authenticated user is required", c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
 		return
 	}
 
@@ -230,7 +254,11 @@ func (UserEngageApi) UpsertPushToken(c *gin.Context) {
 //	@Success	200			{object}	response.Response
 //	@Router		/api/v1/engage/devices [get]
 func (UserEngageApi) ListDeviceTokens(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	var pageInfo commonReq.PageInfo
 	if err := c.ShouldBindQuery(&pageInfo); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -259,7 +287,11 @@ func (UserEngageApi) ListDeviceTokens(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/engage/devices/remove [post]
 func (UserEngageApi) RemoveDeviceToken(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	var req engageReq.DeviceTokenReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)

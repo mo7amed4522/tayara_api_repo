@@ -19,7 +19,11 @@ type RequirementApi struct{}
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/catalog/templates/requirements [post]
 func (RequirementApi) SetProfiles(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var req catReq.SetRequirementProfilesReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -43,7 +47,11 @@ func (RequirementApi) SetProfiles(c *gin.Context) {
 //	@Success	200			{object}	response.Response
 //	@Router		/api/v1/catalog/templates/requirements [get]
 func (RequirementApi) GetProfiles(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var req catReq.SetRequirementProfilesReq
 	if err := c.ShouldBindQuery(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)

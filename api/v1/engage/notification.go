@@ -38,7 +38,11 @@ func (NotificationApi) ListNotifications(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/engage/notifications [get]
 func (NotificationApi) ListMyNotifications(c *gin.Context) {
-	userID := utils.GetBxUserID(c)
+	userID, ok := utils.GetPrincipalID(c, utils.PrincipalCustomer)
+	if !ok {
+		response.FailWithMessage("unauthorized user", c)
+		return
+	}
 	var req engageReq.NotificationPageReq
 	_ = c.ShouldBindQuery(&req)
 	list, total, totalPage, err := engageService.NotificationServices.ListNotifications(req, "user", userID)

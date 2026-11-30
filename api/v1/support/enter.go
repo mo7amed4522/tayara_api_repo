@@ -26,16 +26,17 @@ var supportService = service.ServiceGroupApp.SupportServiceGroup
 // currentActor resolves the authenticated caller from the guard group's context. The client never
 // supplies its own actor id.
 func currentActor(c *gin.Context) supportpkg.Actor {
-	if id := utils.GetBxUserID(c); id > 0 {
-		return supportpkg.Actor{Type: constants.ActorCustomer, ID: id}
+	p, ok := utils.GetPrincipal(c)
+	if !ok {
+		return supportpkg.Actor{}
 	}
-	if id := utils.GetUserID(c); id > 0 {
-		authority := utils.GetUserAuthorityId(c)
-		actorType := supportpkg.AuthorityActorType(authority)
-		if actorType == "" {
-			actorType = constants.ActorAdmin
-		}
-		return supportpkg.Actor{Type: actorType, ID: id, AuthorityID: authority}
+	if p.Type == utils.PrincipalCustomer {
+		return supportpkg.Actor{Type: constants.ActorCustomer, ID: p.ID}
 	}
-	return supportpkg.Actor{}
+	authority := p.AuthorityID
+	actorType := supportpkg.AuthorityActorType(authority)
+	if actorType == "" {
+		actorType = constants.ActorAdmin
+	}
+	return supportpkg.Actor{Type: actorType, ID: p.ID, AuthorityID: authority}
 }

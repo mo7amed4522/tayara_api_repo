@@ -17,7 +17,11 @@ type CommissionApi struct{}
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/payment/commission/override [post]
 func (CommissionApi) Override(c *gin.Context) {
-	adminID := utils.GetUserID(c)
+	adminID, ok := utils.GetPrincipalID(c, utils.PrincipalSystemAdmin)
+	if !ok {
+		response.FailWithMessage("unauthorized admin", c)
+		return
+	}
 	var req paymentReq.CommissionOverrideReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(err.Error(), c)
@@ -57,7 +61,11 @@ func (CommissionApi) List(c *gin.Context) {
 //	@Success	200		{object}	response.Response
 //	@Router		/api/v1/payment/commission/manage [get]
 func (CommissionApi) AgentList(c *gin.Context) {
-	agentID := utils.GetAgentID(c)
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
 	var req paymentReq.CommissionPageReq
 	_ = c.ShouldBindQuery(&req)
 	list, total, totalPage, err := paymentService.PaymentServices.ListCommission(agentID, req)
