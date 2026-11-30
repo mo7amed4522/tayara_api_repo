@@ -4,6 +4,9 @@ definitions:
     type: object
   model.Info:
     properties:
+      ID:
+        description: Primary key
+        type: integer
       attachments:
         description: Attachments
         items:
@@ -278,22 +281,6 @@ definitions:
     required:
     - action
     - ids
-    type: object
-  request.BookingDocumentReq:
-    properties:
-      bookingId:
-        type: integer
-      docRole:
-        description: agent_confirmation|issued_ticket|kyc_file
-        type: string
-      fileUrl:
-        type: string
-      originalName:
-        type: string
-    required:
-    - bookingId
-    - docRole
-    - fileUrl
     type: object
   request.CancelBookingReq:
     properties:
@@ -1148,18 +1135,6 @@ definitions:
     required:
     - packageId
     type: object
-  request.SubmitDocumentsReq:
-    properties:
-      bookingId:
-        type: integer
-      documents:
-        items:
-          $ref: '#/definitions/request.TravelerDocReq'
-        type: array
-    required:
-    - bookingId
-    - documents
-    type: object
   request.SubmitOfferReq:
     properties:
       availableDates:
@@ -1230,19 +1205,6 @@ definitions:
     required:
     - id
     - sortOrder
-    type: object
-  request.TravelerDocReq:
-    properties:
-      documentTypeId:
-        type: integer
-      fileUrl:
-        type: string
-      mime:
-        type: string
-      originalName:
-        type: string
-      travelerId:
-        type: integer
     type: object
   request.TravelerReq:
     properties:
@@ -2401,6 +2363,30 @@ paths:
       summary: Admin views the document-access audit trail
       tags:
       - Booking
+  /api/v1/booking/admin/documents/url:
+    get:
+      parameters:
+      - description: booking|traveler
+        in: query
+        name: kind
+        required: true
+        type: string
+      - description: document id
+        in: query
+        name: documentId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Admin mints a signed, expiring URL for any document (re-downloadable
+        for review)
+      tags:
+      - Booking
   /api/v1/booking/admin/force-cancel:
     post:
       parameters:
@@ -2541,13 +2527,17 @@ paths:
       tags:
       - Booking
     post:
+      consumes:
+      - multipart/form-data
       parameters:
-      - description: documents payload
-        in: body
-        name: data
-        required: true
-        schema:
-          $ref: '#/definitions/request.SubmitDocumentsReq'
+      - description: JSON {bookingId, documents:[{travelerId, documentTypeId}]}
+        in: formData
+        name: payload
+        type: string
+      - description: one file per document entry, in the same order
+        in: formData
+        name: files
+        type: file
       produces:
       - application/json
       responses:
@@ -2556,6 +2546,30 @@ paths:
           schema:
             $ref: '#/definitions/response.Response'
       summary: User submits (or resubmits) traveler documents
+      tags:
+      - Booking
+  /api/v1/booking/documents/url:
+    get:
+      parameters:
+      - description: booking|traveler
+        in: query
+        name: kind
+        required: true
+        type: string
+      - description: document id
+        in: query
+        name: documentId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Customer mints a signed, expiring, single-use URL for one of their
+        documents
       tags:
       - Booking
   /api/v1/booking/manage:
@@ -2661,13 +2675,24 @@ paths:
       - Booking
   /api/v1/booking/manage/documents/upload:
     post:
+      consumes:
+      - multipart/form-data
       parameters:
-      - description: document payload
-        in: body
-        name: data
+      - description: booking id
+        in: formData
+        name: bookingId
         required: true
-        schema:
-          $ref: '#/definitions/request.BookingDocumentReq'
+        type: integer
+      - description: agent_confirmation|issued_ticket|kyc_file
+        in: formData
+        name: docRole
+        required: true
+        type: string
+      - description: document file
+        in: formData
+        name: file
+        required: true
+        type: file
       produces:
       - application/json
       responses:
@@ -2676,6 +2701,30 @@ paths:
           schema:
             $ref: '#/definitions/response.Response'
       summary: Agent uploads a booking-level document (confirmation / issued ticket)
+      tags:
+      - Booking
+  /api/v1/booking/manage/documents/url:
+    get:
+      parameters:
+      - description: booking|traveler
+        in: query
+        name: kind
+        required: true
+        type: string
+      - description: document id
+        in: query
+        name: documentId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Agent mints a signed, expiring, single-use URL for a document of their
+        booking
       tags:
       - Booking
   /api/v1/booking/manage/hold:
@@ -5886,6 +5935,10 @@ paths:
       consumes:
       - application/json
       parameters:
+      - description: Primary key
+        in: query
+        name: ID
+        type: integer
       - description: Content
         in: query
         name: content
@@ -5923,27 +5976,6 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Use id to query announcement
-      tags:
-      - Info
-  /info/getInfoDataSource:
-    get:
-      consumes:
-      - application/json
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: Find success
-          schema:
-            allOf:
-            - $ref: '#/definitions/response.Response'
-            - properties:
-                data:
-                  type: object
-                msg:
-                  type: string
-              type: object
-      summary: Get Info data source
       tags:
       - Info
   /info/getInfoList:
