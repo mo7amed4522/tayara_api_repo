@@ -3,6 +3,7 @@ package system
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"strconv"
 
 	"github.com/mo7amed4522/tayara_api/global"
 	"github.com/mo7amed4522/tayara_api/model/system"
@@ -18,7 +19,14 @@ const (
 	AccountAuditActorSuperAdminKey = "system:super-admin-key"
 
 	AccountAuditTargetSystemAdmin             = "system_admin"
+	AccountAuditTargetAgent                   = "agent"
+	AccountAuditTargetCustomer                = "customer"
 	AccountAuditActionAdminRegistrationCreate = "admin.registration.create"
+
+	// PH1-13: self-service password changes, one action per domain.
+	AccountAuditActionAdminPasswordChange    = "admin.password.change"
+	AccountAuditActionAgentPasswordChange    = "agent.password.change"
+	AccountAuditActionCustomerPasswordChange = "customer.password.change"
 
 	AccountAuditOutcomeSuccess = "success"
 	AccountAuditOutcomeFailure = "failure"
@@ -27,6 +35,9 @@ const (
 	AccountAuditReasonInvalidKey  = "invalid_super_admin_key"
 	AccountAuditReasonValidation  = "validation_failed"
 	AccountAuditReasonDBError     = "db_error"
+
+	AccountAuditReasonInvalidOldPassword = "invalid_old_password"
+	AccountAuditReasonRevokeFailed       = "revoke_failed"
 )
 
 // AccountAuditEvent is one audit row to append.
@@ -87,6 +98,32 @@ func logAccountAuditFailure(msg string, ev AccountAuditEvent) {
 		zap.String("reason", ev.FailureReason),
 		zap.String("ip", ev.RequestIP),
 	)
+}
+
+// SelfActor names the actor of a self-service account mutation: the account acting on itself,
+// so actor and target are the same row. It is "self:<id>", or "self" when the row could not
+// be resolved.
+func SelfActor(id uint) string {
+	if id == 0 {
+		return "self"
+	}
+	return "self:" + strconv.FormatUint(uint64(id), 10)
+}
+
+// RecordPasswordChange appends the audit row for a self-service password change (PH1-13). The
+// caller owns the outcome decision: success after the transaction committed, failure on a
+// wrong old password, a db error or a revocation failure. No password ever reaches this call.
+func (s *AccountAuditService) RecordPasswordChange(action, targetType string, targetID uint, outcome, reason, requestIP, requestID string) {
+	s.Record(AccountAuditEvent{
+		Actor:         SelfActor(targetID),
+		TargetType:    targetType,
+		TargetID:      targetID,
+		Action:        action,
+		Outcome:       outcome,
+		FailureReason: reason,
+		RequestIP:     requestIP,
+		RequestID:     requestID,
+	})
 }
 
 // HashActorKey returns a correlation fingerprint for a shared secret: the first 16 hex

@@ -16,6 +16,7 @@ import (
 type SysAdminProfileApi struct{}
 
 // Register
+//
 //	@Tags		SystemAuth
 //	@Summary	Register system admin (requires X-Admin-Key header)
 //	@Produce	application/json
@@ -74,6 +75,7 @@ func requestID(c *gin.Context) string {
 }
 
 // Login
+//
 //	@Tags		SystemAuth
 //	@Summary	System login
 //	@Produce	application/json
@@ -95,6 +97,7 @@ func (sysAdminProfileApi SysAdminProfileApi) Login(c *gin.Context) {
 }
 
 // ChangePassword
+//
 //	@Tags		SystemAuth
 //	@Summary	Change system password
 //	@Security	ApiKeyAuth
@@ -114,7 +117,7 @@ func (sysAdminProfileApi SysAdminProfileApi) ChangePassword(c *gin.Context) {
 		return
 	}
 	req.ID = adminID
-	if err := sysAdminProfile.ChangePassword(&req); err != nil {
+	if err := sysAdminProfile.ChangePassword(&req, c.ClientIP(), requestID(c)); err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
@@ -122,6 +125,7 @@ func (sysAdminProfileApi SysAdminProfileApi) ChangePassword(c *gin.Context) {
 }
 
 // ForgotPassword
+//
 //	@Tags		SystemAuth
 //	@Summary	Request a password-reset email for an admin
 //	@Produce	application/json
@@ -142,6 +146,7 @@ func (sysAdminProfileApi SysAdminProfileApi) ForgotPassword(c *gin.Context) {
 }
 
 // ResetPassword
+//
 //	@Tags		SystemAuth
 //	@Summary	Reset an admin password using a one-time emailed token
 //	@Produce	application/json
@@ -162,6 +167,7 @@ func (sysAdminProfileApi SysAdminProfileApi) ResetPassword(c *gin.Context) {
 }
 
 // JobRegistry
+//
 //	@Tags		System
 //	@Summary	Admin views the platform's scheduled jobs (cron registry)
 //	@Produce	application/json

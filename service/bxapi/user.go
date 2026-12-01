@@ -2,6 +2,7 @@ package bxapi
 
 import (
 	"errors"
+	"fmt"
 	"mime/multipart"
 	"time"
 
@@ -12,8 +13,10 @@ import (
 	bxapiReq "github.com/mo7amed4522/tayara_api/model/bxapi/request"
 	bxapiResp "github.com/mo7amed4522/tayara_api/model/bxapi/response"
 	"github.com/mo7amed4522/tayara_api/model/engage"
+	systemService "github.com/mo7amed4522/tayara_api/service/system"
 	"github.com/mo7amed4522/tayara_api/utils"
 	"github.com/mo7amed4522/tayara_api/utils/upload"
+	"gorm.io/gorm"
 )
 
 type UserServices struct{}
@@ -186,19 +189,53 @@ func (s *UserServices) DeleteAccount(userID uint) error {
 }
 
 // ChangePassword updates the user's own password after verifying the old one.
-func (s *UserServices) ChangePassword(userID uint, req bxapiReq.ChangeUserPasswordReq) error {
+//
+// PH1-13: the customer domain uses the same X-token/session-epoch model as the other two, so
+// the write and the revocation go in one transaction and the old password is checked first,
+// outside it, so a failed attempt revokes nothing.
+func (s *UserServices) ChangePassword(userID uint, req bxapiReq.ChangeUserPasswordReq, requestIP, requestID string) error {
+	recordFailure := func(reason string, id uint) {
+		systemService.AccountAuditServiceApp.RecordPasswordChange(
+			systemService.AccountAuditActionCustomerPasswordChange, systemService.AccountAuditTargetCustomer,
+			id, systemService.AccountAuditOutcomeFailure, reason, requestIP, requestID)
+	}
 	if global.GVA_DB == nil {
+		recordFailure(systemService.AccountAuditReasonDBError, userID)
 		return errors.New("db not init")
 	}
 	var user bxapi.BxsUserProfile
 	if err := global.GVA_DB.First(&user, userID).Error; err != nil {
+		recordFailure(systemService.AccountAuditReasonDBError, userID)
 		return errors.New("user not found")
 	}
 	if !utils.BcryptCheck(req.OldPassword, user.Password) {
+		recordFailure(systemService.AccountAuditReasonInvalidOldPassword, user.ID)
 		return errors.New("old password is incorrect")
 	}
-	return global.GVA_DB.Model(&bxapi.BxsUserProfile{}).Where("id = ?", userID).
-		Update("password", utils.BcryptHash(req.NewPassword)).Error
+	revokeFailed := false
+	err := global.GVA_DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&bxapi.BxsUserProfile{}).Where("id = ?", user.ID).
+			Update("password", utils.BcryptHash(req.NewPassword)).Error; err != nil {
+			return err
+		}
+		if err := (&systemService.JwtService{}).RevokeSessions(tx, utils.PrincipalCustomer, user.ID); err != nil {
+			revokeFailed = true
+			return fmt.Errorf("password change could not revoke existing sessions: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		reason := systemService.AccountAuditReasonDBError
+		if revokeFailed {
+			reason = systemService.AccountAuditReasonRevokeFailed
+		}
+		recordFailure(reason, user.ID)
+		return err
+	}
+	systemService.AccountAuditServiceApp.RecordPasswordChange(
+		systemService.AccountAuditActionCustomerPasswordChange, systemService.AccountAuditTargetCustomer,
+		user.ID, systemService.AccountAuditOutcomeSuccess, "", requestIP, requestID)
+	return nil
 }
 
 // --- admin actions ---

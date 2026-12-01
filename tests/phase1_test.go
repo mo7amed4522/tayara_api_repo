@@ -18,6 +18,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
+	bxapiApi "github.com/mo7amed4522/tayara_api/api/v1/bxapi"
+	dxapiApi "github.com/mo7amed4522/tayara_api/api/v1/dxapi"
+	systemApi "github.com/mo7amed4522/tayara_api/api/v1/system"
 	"github.com/mo7amed4522/tayara_api/config"
 	"github.com/mo7amed4522/tayara_api/constants"
 	"github.com/mo7amed4522/tayara_api/global"
@@ -1188,4 +1191,346 @@ func Test_T_PH1_10d_RateLimitedAttemptWritesAuditRow(t *testing.T) {
 		t.Fatalf("unexpected rate_limited row: outcome=%q target_id=%d ip=%q", row.Outcome, row.TargetID, row.RequestIP)
 	}
 	t.Logf("D: 6th status=%d body=%s row=%+v", last.Code, last.Body.String(), row)
+}
+
+// ---------------------------------------------------------------------------
+// T-PH1-13: a password change (admin, agent, customer) rotates the credential
+// AND revokes every session minted before it, in one transaction.
+// ---------------------------------------------------------------------------
+
+const (
+	ph113AdminOld = "ph113-admin-old"
+	ph113AdminNew = "ph113-admin-new"
+)
+
+type ph113Env struct {
+	t        *testing.T
+	r        *gin.Engine
+	db       *gorm.DB
+	adminX   systemModel.SysAdminProfile
+	adminY   systemModel.SysAdminProfile
+	agent    dxapiModel.DxAgentProfile
+	customer bxapiModel.BxsUserProfile
+}
+
+// newPH113Env mounts the REAL ChangePassword handlers behind the REAL domain guards, so the
+// revocation is proved end to end: token -> guard -> handler -> service -> guard.
+func newPH113Env(t *testing.T) *ph113Env {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(
+		&systemModel.SysAdminProfile{}, &dxapiModel.DxAgentProfile{},
+		&bxapiModel.BxsUserProfile{}, &systemModel.SysAccountAuditRecord{},
+	); err != nil {
+		t.Fatalf("migrate identity models: %v", err)
+	}
+	prevDB, prevConfig, prevCache, prevLog := global.GVA_DB, global.GVA_CONFIG, global.BlackCache, global.GVA_LOG
+	global.GVA_DB = db
+	global.BlackCache = local_cache.NewCache()
+	if global.GVA_LOG == nil {
+		global.GVA_LOG = zap.NewNop()
+	}
+	cfg := config.Server{}
+	cfg.System.Env = "local"
+	cfg.JWT.SigningKey = "ph113-admin-signing-key-32-bytes"
+	cfg.JWT.AgentSigningKey = "ph113-agent-signing-key-32-byte"
+	cfg.JWT.CustomerSigningKey = "ph113-customer-signing-key-32-b"
+	cfg.JWT.Issuer = "tayara-ph113"
+	cfg.JWT.ExpiresTime = "1h"
+	cfg.JWT.BufferTime = "1h"
+	global.GVA_CONFIG = cfg
+	t.Cleanup(func() {
+		global.GVA_DB = prevDB
+		global.GVA_CONFIG = prevConfig
+		global.BlackCache = prevCache
+		global.GVA_LOG = prevLog
+	})
+
+	env := &ph113Env{t: t, db: db}
+	env.adminX = systemModel.SysAdminProfile{Username: "x-admin", Email: "x@example.com", Password: utils.BcryptHash(ph113AdminOld)}
+	env.adminY = systemModel.SysAdminProfile{Username: "y-admin", Email: "y@example.com", Password: utils.BcryptHash("ph113-y-old")}
+	env.agent = dxapiModel.DxAgentProfile{
+		CompanyName: "ph113-agent", BusinessEmail: "agent@example.com", Status: "active",
+		Password: utils.BcryptHash("ph113-agent-old"),
+	}
+	env.customer = bxapiModel.BxsUserProfile{
+		FullName: "Ph Thirteen", Username: "ph113-user", Email: "user@example.com",
+		Password: utils.BcryptHash("ph113-user-old"), Status: "active",
+	}
+	for _, row := range []interface{}{&env.adminX, &env.adminY, &env.agent, &env.customer} {
+		if err := db.Create(row).Error; err != nil {
+			t.Fatalf("seed identity: %v", err)
+		}
+	}
+
+	gin.SetMode(gin.TestMode)
+	env.r = gin.New()
+	ok := func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) }
+	env.r.POST("/admin/change-password", middleware.SystemJWTAuth(), systemApi.SysAdminProfileApi{}.ChangePassword)
+	env.r.POST("/agent/change-password", middleware.ManageJWTAuth(), dxapiApi.AgentApi{}.ChangePassword)
+	env.r.POST("/user/change-password", middleware.BxDomainJWTAuth(), bxapiApi.UserApi{}.ChangePassword)
+	env.r.GET("/admin/ping", middleware.SystemJWTAuth(), ok)
+	env.r.GET("/agent/ping", middleware.ManageJWTAuth(), ok)
+	env.r.GET("/user/ping", middleware.BxDomainJWTAuth(), ok)
+	return env
+}
+
+func (e *ph113Env) do(method, route, header, token, body, ip string) *httptest.ResponseRecorder {
+	e.t.Helper()
+	w := httptest.NewRecorder()
+	var reader *strings.Reader
+	if body == "" {
+		reader = strings.NewReader("")
+	} else {
+		reader = strings.NewReader(body)
+	}
+	req := httptest.NewRequest(method, route, reader)
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set(header, token)
+	}
+	req.RemoteAddr = ip + ":45678"
+	e.r.ServeHTTP(w, req)
+	return w
+}
+
+func (e *ph113Env) adminToken(t *testing.T, admin systemModel.SysAdminProfile) string {
+	t.Helper()
+	token, _, err := utils.LoginTokenWithAuthority(&admin, constants.AuthoritySystem)
+	if err != nil {
+		t.Fatalf("mint admin token: %v", err)
+	}
+	return token
+}
+
+func (e *ph113Env) agentToken(t *testing.T, agent dxapiModel.DxAgentProfile) string {
+	t.Helper()
+	token, _, err := utils.LoginAgentToken(ph19AgentLogin{agent: agent})
+	if err != nil {
+		t.Fatalf("mint agent token: %v", err)
+	}
+	return token
+}
+
+func (e *ph113Env) customerToken(t *testing.T, customer bxapiModel.BxsUserProfile) string {
+	t.Helper()
+	token, _, err := utils.LoginCustomerToken(&customer)
+	if err != nil {
+		t.Fatalf("mint customer token: %v", err)
+	}
+	return token
+}
+
+func (e *ph113Env) auditRows(action string) []systemModel.SysAccountAuditRecord {
+	e.t.Helper()
+	var rows []systemModel.SysAccountAuditRecord
+	if err := e.db.Where("action = ?", action).Order("id asc").Find(&rows).Error; err != nil {
+		e.t.Fatalf("read audit rows for %q: %v", action, err)
+	}
+	return rows
+}
+
+func (e *ph113Env) changeAdminPassword(header, token, oldPass, newPass, ip string) *httptest.ResponseRecorder {
+	e.t.Helper()
+	return e.do(http.MethodPost, "/admin/change-password", header, token,
+		fmt.Sprintf(`{"oldPassword":%q,"newPassword":%q}`, oldPass, newPass), ip)
+}
+
+// A: the admin's pre-change token is dead on the next request, with PH1-9's message.
+func Test_T_PH1_13a_AdminOldSessionRejected(t *testing.T) {
+	env := newPH113Env(t)
+	const ip = "10.40.10.1"
+	t1 := env.adminToken(t, env.adminX)
+	if w := env.do(http.MethodGet, "/admin/ping", "S-token", t1, "", ip); w.Code != http.StatusOK {
+		t.Fatalf("token must work before the change: %d", w.Code)
+	}
+	w := env.changeAdminPassword("S-token", t1, ph113AdminOld, ph113AdminNew, ip)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"code":0`) {
+		t.Fatalf("change-password must succeed: status=%d body=%s", w.Code, w.Body.String())
+	}
+	w = env.do(http.MethodGet, "/admin/ping", "S-token", t1, "", ip)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("old admin session must be rejected after the change: want 401, got %d body=%s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "session expired, please log in again") {
+		t.Fatalf("revoked session must carry the PH1-9 message: %s", w.Body.String())
+	}
+	t.Logf("A: change body=%s, revoked session: status=%d body=%s", `{"code":0}`, w.Code, w.Body.String())
+}
+
+// B: logging in with the NEW password yields a token that works.
+func Test_T_PH1_13b_AdminNewSessionWorks(t *testing.T) {
+	env := newPH113Env(t)
+	const ip = "10.40.20.1"
+	t1 := env.adminToken(t, env.adminX)
+	if w := env.changeAdminPassword("S-token", t1, ph113AdminOld, ph113AdminNew, ip); w.Code != http.StatusOK {
+		t.Fatalf("change-password must succeed: %d %s", w.Code, w.Body.String())
+	}
+	// The real login path: verify the new password against the stored hash, then mint.
+	user, err := (&systemService.SysAdminProfileServices{}).Login(systemReq.SysLoginReq{
+		Email: env.adminX.Email, Password: ph113AdminNew,
+	})
+	if err != nil {
+		t.Fatalf("login with the new password must succeed: %v", err)
+	}
+	t2, _, err := utils.LoginTokenWithAuthority(user, constants.AuthoritySystem)
+	if err != nil {
+		t.Fatalf("mint post-change token: %v", err)
+	}
+	if w := env.do(http.MethodGet, "/admin/ping", "S-token", t2, "", ip); w.Code != http.StatusOK {
+		t.Fatalf("fresh admin session must work: want 200, got %d body=%s", w.Code, w.Body.String())
+	}
+	t.Log("B: login with the new password issues a working session")
+}
+
+// C: the agent and customer domains behave the same way.
+func Test_T_PH1_13c_AgentAndCustomerOldSessionsRejected(t *testing.T) {
+	env := newPH113Env(t)
+
+	// --- agent (A-token) ---
+	const agentIP = "10.40.30.1"
+	agentTok := env.agentToken(t, env.agent)
+	if w := env.do(http.MethodGet, "/agent/ping", "A-token", agentTok, "", agentIP); w.Code != http.StatusOK {
+		t.Fatalf("agent token must work before the change: %d", w.Code)
+	}
+	w := env.do(http.MethodPost, "/agent/change-password", "A-token", agentTok,
+		`{"oldPassword":"ph113-agent-old","newPassword":"ph113-agent-new"}`, agentIP)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"code":0`) {
+		t.Fatalf("agent change-password must succeed: status=%d body=%s", w.Code, w.Body.String())
+	}
+	w = env.do(http.MethodGet, "/agent/ping", "A-token", agentTok, "", agentIP)
+	if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "session expired, please log in again") {
+		t.Fatalf("old agent session must be rejected: want 401, got %d body=%s", w.Code, w.Body.String())
+	}
+	var agent dxapiModel.DxAgentProfile
+	if err := env.db.First(&agent, env.agent.ID).Error; err != nil {
+		t.Fatalf("reload agent: %v", err)
+	}
+	if !utils.BcryptCheck("ph113-agent-new", agent.Password) {
+		t.Fatal("agent password was not rotated")
+	}
+	if w := env.do(http.MethodGet, "/agent/ping", "A-token", env.agentToken(t, agent), "", agentIP); w.Code != http.StatusOK {
+		t.Fatalf("fresh agent session must work: want 200, got %d", w.Code)
+	}
+
+	// --- customer (X-token) ---
+	const custIP = "10.40.30.2"
+	custTok := env.customerToken(t, env.customer)
+	if w := env.do(http.MethodGet, "/user/ping", "X-token", custTok, "", custIP); w.Code != http.StatusOK {
+		t.Fatalf("customer token must work before the change: %d", w.Code)
+	}
+	w = env.do(http.MethodPost, "/user/change-password", "X-token", custTok,
+		`{"oldPassword":"ph113-user-old","newPassword":"ph113-user-new"}`, custIP)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"code":0`) {
+		t.Fatalf("customer change-password must succeed: status=%d body=%s", w.Code, w.Body.String())
+	}
+	w = env.do(http.MethodGet, "/user/ping", "X-token", custTok, "", custIP)
+	if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "session expired, please log in again") {
+		t.Fatalf("old customer session must be rejected: want 401, got %d body=%s", w.Code, w.Body.String())
+	}
+	var customer bxapiModel.BxsUserProfile
+	if err := env.db.First(&customer, env.customer.ID).Error; err != nil {
+		t.Fatalf("reload customer: %v", err)
+	}
+	if !utils.BcryptCheck("ph113-user-new", customer.Password) {
+		t.Fatal("customer password was not rotated")
+	}
+	if w := env.do(http.MethodGet, "/user/ping", "X-token", env.customerToken(t, customer), "", custIP); w.Code != http.StatusOK {
+		t.Fatalf("fresh customer session must work: want 200, got %d", w.Code)
+	}
+
+	// --- audit rows, one per domain ---
+	agentRows := env.auditRows("agent.password.change")
+	if len(agentRows) != 1 || agentRows[0].Outcome != "success" || agentRows[0].TargetID != env.agent.ID ||
+		agentRows[0].TargetType != "agent" || agentRows[0].Actor != fmt.Sprintf("self:%d", env.agent.ID) {
+		t.Fatalf("unexpected agent audit rows: %+v", agentRows)
+	}
+	custRows := env.auditRows("customer.password.change")
+	if len(custRows) != 1 || custRows[0].Outcome != "success" || custRows[0].TargetID != env.customer.ID ||
+		custRows[0].TargetType != "customer" || custRows[0].Actor != fmt.Sprintf("self:%d", env.customer.ID) {
+		t.Fatalf("unexpected customer audit rows: %+v", custRows)
+	}
+	t.Logf("C: agent row=%+v customer row=%+v", agentRows[0], custRows[0])
+}
+
+// D: a wrong old password is rejected and revokes nothing (no DoS primitive) — but it is audited.
+func Test_T_PH1_13d_WrongOldPasswordDoesNotRevoke(t *testing.T) {
+	env := newPH113Env(t)
+	const ip = "10.40.40.1"
+	t1 := env.adminToken(t, env.adminX)
+	if w := env.do(http.MethodGet, "/admin/ping", "S-token", t1, "", ip); w.Code != http.StatusOK {
+		t.Fatalf("token must work before the attempt: %d", w.Code)
+	}
+	w := env.changeAdminPassword("S-token", t1, "not-the-old-password", ph113AdminNew, ip)
+	// Existing behaviour (unchanged): HTTP 200 with the business error code and message.
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "original password error") {
+		t.Fatalf("wrong old password must be rejected: status=%d body=%s", w.Code, w.Body.String())
+	}
+	if w := env.do(http.MethodGet, "/admin/ping", "S-token", t1, "", ip); w.Code != http.StatusOK {
+		t.Fatalf("a failed change must NOT revoke the session: want 200, got %d body=%s", w.Code, w.Body.String())
+	}
+	var admin systemModel.SysAdminProfile
+	if err := env.db.First(&admin, env.adminX.ID).Error; err != nil {
+		t.Fatalf("reload admin: %v", err)
+	}
+	if admin.SessionEpoch != 0 {
+		t.Fatalf("a failed change must not bump the session epoch, got %d", admin.SessionEpoch)
+	}
+	rows := env.auditRows("admin.password.change")
+	if len(rows) != 1 || rows[0].Outcome != "failure" || rows[0].FailureReason != "invalid_old_password" ||
+		rows[0].TargetID != env.adminX.ID || rows[0].RequestIP != ip {
+		t.Fatalf("wrong old password must write one invalid_old_password failure row: %+v", rows)
+	}
+	if n := len(env.auditRowsByOutcome("admin.password.change", "success")); n != 0 {
+		t.Fatalf("a failed change must not write a success row, got %d", n)
+	}
+	t.Logf("D: body=%s, session still valid, epoch=%d, row=%+v", w.Body.String(), admin.SessionEpoch, rows[0])
+}
+
+func (e *ph113Env) auditRowsByOutcome(action, outcome string) []systemModel.SysAccountAuditRecord {
+	e.t.Helper()
+	var rows []systemModel.SysAccountAuditRecord
+	if err := e.db.Where("action = ? AND outcome = ?", action, outcome).Find(&rows).Error; err != nil {
+		e.t.Fatalf("read audit rows: %v", err)
+	}
+	return rows
+}
+
+// E: changing X's password leaves every other account's session alone.
+func Test_T_PH1_13e_OtherUsersUnaffected(t *testing.T) {
+	env := newPH113Env(t)
+	const ip = "10.40.50.1"
+	x1 := env.adminToken(t, env.adminX)
+	y1 := env.adminToken(t, env.adminY)
+	if w := env.do(http.MethodGet, "/admin/ping", "S-token", y1, "", ip); w.Code != http.StatusOK {
+		t.Fatalf("Y's token must work before the change: %d", w.Code)
+	}
+	if w := env.changeAdminPassword("S-token", x1, ph113AdminOld, ph113AdminNew, ip); w.Code != http.StatusOK {
+		t.Fatalf("change-password must succeed: %d %s", w.Code, w.Body.String())
+	}
+	if w := env.do(http.MethodGet, "/admin/ping", "S-token", x1, "", ip); w.Code != http.StatusUnauthorized {
+		t.Fatalf("X's old session must be revoked: want 401, got %d", w.Code)
+	}
+	if w := env.do(http.MethodGet, "/admin/ping", "S-token", y1, "", ip); w.Code != http.StatusOK {
+		t.Fatalf("Y's session must survive X's password change: want 200, got %d body=%s", w.Code, w.Body.String())
+	}
+	var y systemModel.SysAdminProfile
+	if err := env.db.First(&y, env.adminY.ID).Error; err != nil {
+		t.Fatalf("reload Y: %v", err)
+	}
+	if y.SessionEpoch != 0 {
+		t.Fatalf("Y's epoch must not move, got %d", y.SessionEpoch)
+	}
+	rows := env.auditRows("admin.password.change")
+	if len(rows) != 1 || rows[0].TargetID != env.adminX.ID || rows[0].Outcome != "success" ||
+		rows[0].RequestIP != ip || rows[0].TargetType != "system_admin" ||
+		rows[0].Actor != fmt.Sprintf("self:%d", env.adminX.ID) {
+		t.Fatalf("success row must name X only: %+v", rows)
+	}
+	t.Logf("E: X revoked, Y unaffected, row=%+v", rows[0])
 }

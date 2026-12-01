@@ -2,6 +2,7 @@ package dxapi
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/mo7amed4522/tayara_api/constants"
@@ -10,7 +11,9 @@ import (
 	dxapiReq "github.com/mo7amed4522/tayara_api/model/dxapi/request"
 	dxapiResp "github.com/mo7amed4522/tayara_api/model/dxapi/response"
 	"github.com/mo7amed4522/tayara_api/model/engage"
+	systemService "github.com/mo7amed4522/tayara_api/service/system"
 	"github.com/mo7amed4522/tayara_api/utils"
+	"gorm.io/gorm"
 )
 
 type AgentServices struct{}
@@ -120,19 +123,53 @@ func (s *AgentServices) publicRating(agentID uint) (float64, int) {
 }
 
 // ChangePassword updates the agent's own password after verifying the old one.
-func (s *AgentServices) ChangePassword(agentID uint, req dxapiReq.ChangeAgentPasswordReq) error {
+//
+// PH1-13: the write and the session revocation share one transaction, so an agent can never be
+// left with a rotated password and a session minted before it. The old password is checked
+// first, outside the transaction, so a failed attempt revokes nothing (no DoS primitive).
+func (s *AgentServices) ChangePassword(agentID uint, req dxapiReq.ChangeAgentPasswordReq, requestIP, requestID string) error {
+	recordFailure := func(reason string, id uint) {
+		systemService.AccountAuditServiceApp.RecordPasswordChange(
+			systemService.AccountAuditActionAgentPasswordChange, systemService.AccountAuditTargetAgent,
+			id, systemService.AccountAuditOutcomeFailure, reason, requestIP, requestID)
+	}
 	if global.GVA_DB == nil {
+		recordFailure(systemService.AccountAuditReasonDBError, agentID)
 		return errors.New("db not init")
 	}
 	var agent dxapi.DxAgentProfile
 	if err := global.GVA_DB.First(&agent, agentID).Error; err != nil {
+		recordFailure(systemService.AccountAuditReasonDBError, agentID)
 		return errors.New("agent not found")
 	}
 	if !utils.BcryptCheck(req.OldPassword, agent.Password) {
+		recordFailure(systemService.AccountAuditReasonInvalidOldPassword, agent.ID)
 		return errors.New("old password is incorrect")
 	}
-	return global.GVA_DB.Model(&dxapi.DxAgentProfile{}).Where("id = ?", agentID).
-		Update("password", utils.BcryptHash(req.NewPassword)).Error
+	revokeFailed := false
+	err := global.GVA_DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&dxapi.DxAgentProfile{}).Where("id = ?", agent.ID).
+			Update("password", utils.BcryptHash(req.NewPassword)).Error; err != nil {
+			return err
+		}
+		if err := (&systemService.JwtService{}).RevokeSessions(tx, utils.PrincipalAgent, agent.ID); err != nil {
+			revokeFailed = true
+			return fmt.Errorf("password change could not revoke existing sessions: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		reason := systemService.AccountAuditReasonDBError
+		if revokeFailed {
+			reason = systemService.AccountAuditReasonRevokeFailed
+		}
+		recordFailure(reason, agent.ID)
+		return err
+	}
+	systemService.AccountAuditServiceApp.RecordPasswordChange(
+		systemService.AccountAuditActionAgentPasswordChange, systemService.AccountAuditTargetAgent,
+		agent.ID, systemService.AccountAuditOutcomeSuccess, "", requestIP, requestID)
+	return nil
 }
 
 // --- admin actions ---

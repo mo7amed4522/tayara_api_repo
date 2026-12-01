@@ -150,18 +150,45 @@ func (sysAdminProfileServices *SysAdminProfileServices) Login(u request.SysLogin
 // @description:	Change password
 // @param:			u *model.SysAdminProfile
 // @return:		userInter *model.SysAdminProfile,err error
-func (sysAdminProfileServices *SysAdminProfileServices) ChangePassword(u *request.SysChangePasswordReq) (err error) {
+//
+// PH1-13: a password change is a security event. The new hash and the session revocation are
+// written in one transaction, so the account can never end up with a rotated password and a
+// session that predates it. The old password is verified first, outside the transaction: a
+// wrong old password must not revoke anything (that would be a denial-of-service primitive).
+func (sysAdminProfileServices *SysAdminProfileServices) ChangePassword(u *request.SysChangePasswordReq, requestIP, requestID string) (err error) {
 	var user system.SysAdminProfile
 	if err = global.GVA_DB.Where("id = ?", u.ID).First(&user).Error; err != nil {
+		AccountAuditServiceApp.RecordPasswordChange(AccountAuditActionAdminPasswordChange, AccountAuditTargetSystemAdmin, u.ID, AccountAuditOutcomeFailure, AccountAuditReasonDBError, requestIP, requestID)
 		return err
 	}
 	if ok := utils.BcryptCheck(u.OldPassword, user.Password); !ok {
+		AccountAuditServiceApp.RecordPasswordChange(AccountAuditActionAdminPasswordChange, AccountAuditTargetSystemAdmin, user.ID, AccountAuditOutcomeFailure, AccountAuditReasonInvalidOldPassword, requestIP, requestID)
 		return errors.New("original password error")
 	}
-	user.Password = utils.BcryptHash(u.NewPassword)
-	err = global.GVA_DB.Save(&user).Error
-	return err
-
+	revokeFailed := false
+	err = global.GVA_DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&system.SysAdminProfile{}).Where("id = ?", user.ID).
+			Update("password", utils.BcryptHash(u.NewPassword)).Error; err != nil {
+			return err
+		}
+		// Inside the same transaction: if this fails, the password write rolls back too.
+		if err := jwtService.RevokeSessions(tx, utils.PrincipalSystemAdmin, user.ID); err != nil {
+			revokeFailed = true
+			return fmt.Errorf("password change could not revoke existing sessions: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		reason := AccountAuditReasonDBError
+		if revokeFailed {
+			reason = AccountAuditReasonRevokeFailed
+		}
+		AccountAuditServiceApp.RecordPasswordChange(AccountAuditActionAdminPasswordChange, AccountAuditTargetSystemAdmin, user.ID, AccountAuditOutcomeFailure, reason, requestIP, requestID)
+		return err
+	}
+	// After the commit: the row records the fact, not the intention.
+	AccountAuditServiceApp.RecordPasswordChange(AccountAuditActionAdminPasswordChange, AccountAuditTargetSystemAdmin, user.ID, AccountAuditOutcomeSuccess, "", requestIP, requestID)
+	return nil
 }
 
 // @author:		[mo7amed4522](https://github.com/mo7amed4522)
