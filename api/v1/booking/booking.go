@@ -1,6 +1,7 @@
 package booking
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/gin-gonic/gin"
@@ -13,6 +14,7 @@ import (
 type BookingApi struct{}
 
 // CreateBooking
+//
 //	@Tags		Booking
 //	@Summary	User creates a booking (package or custom trip)
 //	@Produce	application/json
@@ -39,6 +41,7 @@ func (BookingApi) CreateBooking(c *gin.Context) {
 }
 
 // GetOwnBooking
+//
 //	@Tags		Booking
 //	@Summary	User gets one of their own bookings (with detail)
 //	@Produce	application/json
@@ -59,13 +62,19 @@ func (BookingApi) GetOwnBooking(c *gin.Context) {
 	// The service derives masked vs full from the principal's scope; the handler never masks.
 	detail, err := bookingService.BookingServices.GetOwnBooking(userID, idReq.Uint())
 	if err != nil {
-		response.FailWithMessage(err.Error(), c)
+		var appErr *response.AppError
+		if errors.As(err, &appErr) {
+			response.FailWithError(appErr, c)
+		} else {
+			response.FailWithMessage(err.Error(), c)
+		}
 		return
 	}
 	response.OkWithData(detail, c)
 }
 
 // GetAdminBooking
+//
 //	@Tags		Booking
 //	@Summary	Admin gets any booking with full traveler data
 //	@Produce	application/json
@@ -82,13 +91,19 @@ func (BookingApi) GetAdminBooking(c *gin.Context) {
 	// every booking. The masked-vs-full decision is the service's, not the handler's.
 	detail, err := bookingService.BookingServices.GetBooking(idReq.Uint())
 	if err != nil {
-		response.FailWithMessage(err.Error(), c)
+		var appErr *response.AppError
+		if errors.As(err, &appErr) {
+			response.FailWithError(appErr, c)
+		} else {
+			response.FailWithMessage(err.Error(), c)
+		}
 		return
 	}
 	response.OkWithData(detail, c)
 }
 
 // ListOwnBookings
+//
 //	@Tags		Booking
 //	@Summary	User lists their own bookings (paginated)
 //	@Produce	application/json
@@ -112,6 +127,7 @@ func (BookingApi) ListOwnBookings(c *gin.Context) {
 }
 
 // CancelBooking
+//
 //	@Tags		Booking
 //	@Summary	User cancels their own booking (before confirmation)
 //	@Produce	application/json
@@ -137,6 +153,7 @@ func (BookingApi) CancelBooking(c *gin.Context) {
 }
 
 // ListAgentBookings
+//
 //	@Tags		Booking
 //	@Summary	Agent lists their bookings (paginated)
 //	@Produce	application/json
@@ -160,6 +177,7 @@ func (BookingApi) ListAgentBookings(c *gin.Context) {
 }
 
 // GetAgentBooking
+//
 //	@Tags		Booking
 //	@Summary	Agent gets one of their bookings
 //	@Produce	application/json
@@ -179,13 +197,19 @@ func (BookingApi) GetAgentBooking(c *gin.Context) {
 	}
 	detail, err := bookingService.BookingServices.GetAgentBooking(agentID, idReq.Uint())
 	if err != nil {
-		response.FailWithMessage(err.Error(), c)
+		var appErr *response.AppError
+		if errors.As(err, &appErr) {
+			response.FailWithError(appErr, c)
+		} else {
+			response.FailWithMessage(err.Error(), c)
+		}
 		return
 	}
 	response.OkWithData(detail, c)
 }
 
 // ReviewBooking
+//
 //	@Tags		Booking
 //	@Summary	Agent starts reviewing a booking
 //	@Produce	application/json
@@ -211,6 +235,7 @@ func (BookingApi) ReviewBooking(c *gin.Context) {
 }
 
 // SubmitOffer
+//
 //	@Tags		Booking
 //	@Summary	Agent submits the final price offer
 //	@Produce	application/json
@@ -237,6 +262,7 @@ func (BookingApi) SubmitOffer(c *gin.Context) {
 }
 
 // RejectBooking
+//
 //	@Tags		Booking
 //	@Summary	Agent rejects/modifies a booking with alternative dates
 //	@Produce	application/json
@@ -262,6 +288,7 @@ func (BookingApi) RejectBooking(c *gin.Context) {
 }
 
 // ListAllBookings
+//
 //	@Tags		Booking
 //	@Summary	Admin lists all bookings
 //	@Produce	application/json
@@ -280,6 +307,7 @@ func (BookingApi) ListAllBookings(c *gin.Context) {
 }
 
 // ForceCancel
+//
 //	@Tags		Booking
 //	@Summary	Admin force-cancels a booking
 //	@Produce	application/json
@@ -305,6 +333,7 @@ func (BookingApi) ForceCancel(c *gin.Context) {
 }
 
 // SetHold
+//
 //	@Tags		Booking
 //	@Summary	Agent/admin opens/extends a reservation hold (pay window) on a booking
 //	@Produce	application/json
@@ -329,6 +358,7 @@ func (BookingApi) SetHold(c *gin.Context) {
 }
 
 // HoldStatus
+//
 //	@Tags		Booking
 //	@Summary	Check whether a booking's reservation hold is live
 //	@Produce	application/json

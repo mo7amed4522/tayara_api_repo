@@ -12,6 +12,7 @@ import (
 	"github.com/mo7amed4522/tayara_api/model/booking/request"
 	"github.com/mo7amed4522/tayara_api/model/booking/response"
 	"github.com/mo7amed4522/tayara_api/model/catalog"
+	commonResp "github.com/mo7amed4522/tayara_api/model/common/response"
 	"github.com/mo7amed4522/tayara_api/service/engage"
 	"github.com/mo7amed4522/tayara_api/utils"
 	"go.uber.org/zap"
@@ -372,7 +373,7 @@ func (b *BookingServices) buildDetail(scope utils.Scope, scoped *gorm.DB, id uin
 	}
 	var bk booking.Booking
 	if err := scoped.First(&bk, id).Error; err != nil {
-		return nil, errors.New("booking not found")
+		return nil, commonResp.NotFoundErr("booking not found")
 	}
 	var (
 		travelers     []booking.BookingTraveler
