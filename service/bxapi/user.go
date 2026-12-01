@@ -61,6 +61,11 @@ func (s *UserServices) Login(req bxapiReq.UserLoginReq) (*bxapiResp.UserLoginRes
 	}
 	var user bxapi.BxsUserProfile
 	if err := global.GVA_DB.Where("username = ?", req.Username).First(&user).Error; err != nil {
+		// PH1-11: nothing matched. Burn a real bcrypt comparison so this path costs the same
+		// as an existing account with a wrong password; without it the response time tells an
+		// attacker whether the username exists. Runs on every lookup failure (not only
+		// not-found) so a transient db error cannot become the fast path either.
+		utils.BurnPasswordCheck(req.Password)
 		return nil, errors.New("invalid username or password")
 	}
 	if !utils.BcryptCheck(req.Password, user.Password) {

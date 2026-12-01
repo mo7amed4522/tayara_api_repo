@@ -66,6 +66,11 @@ func (s *AgentServices) Login(req dxapiReq.AgentLoginReq) (*dxapiResp.AgentLogin
 	}
 	var agent dxapi.DxAgentProfile
 	if err := global.GVA_DB.Where("business_email = ?", req.BusinessEmail).First(&agent).Error; err != nil {
+		// PH1-11: the email is unknown (or the lookup failed). Burn one real bcrypt comparison
+		// so the miss costs the same as an existing agent with a wrong password — otherwise
+		// the response time is an email-enumeration oracle. Applies to every error, not just
+		// not-found, so a db error cannot become the fast path.
+		utils.BurnPasswordCheck(req.Password)
 		return nil, errors.New("invalid email or password")
 	}
 	if !utils.BcryptCheck(req.Password, agent.Password) {

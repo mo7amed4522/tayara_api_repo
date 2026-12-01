@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -43,6 +44,7 @@ import (
 	"github.com/mo7amed4522/tayara_api/utils/signedurl"
 	"github.com/songzhibin97/gkit/cache/local_cache"
 	"go.uber.org/zap"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -1533,4 +1535,221 @@ func Test_T_PH1_13e_OtherUsersUnaffected(t *testing.T) {
 		t.Fatalf("success row must name X only: %+v", rows)
 	}
 	t.Logf("E: X revoked, Y unaffected, row=%+v", rows[0])
+}
+
+// ---------------------------------------------------------------------------
+// T-PH1-11: a login for an unknown account costs the same as a login for a
+// known account with a wrong password, so response time cannot enumerate.
+// ---------------------------------------------------------------------------
+
+const (
+	ph111CustomerUser  = "ph111-user"
+	ph111CustomerPass  = "ph111-right-pass"
+	ph111CustomerEmail = "ph111-user@example.com"
+	ph111AgentEmail    = "ph111-agent@example.com"
+	ph111AgentPass     = "ph111-agent-right"
+)
+
+type ph111Env struct {
+	t  *testing.T
+	r  *gin.Engine
+	db *gorm.DB
+}
+
+func newPH111Env(t *testing.T) *ph111Env {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(&bxapiModel.BxsUserProfile{}, &dxapiModel.DxAgentProfile{}); err != nil {
+		t.Fatalf("migrate identity models: %v", err)
+	}
+	prevDB, prevConfig, prevCache, prevLog := global.GVA_DB, global.GVA_CONFIG, global.BlackCache, global.GVA_LOG
+	global.GVA_DB = db
+	global.BlackCache = local_cache.NewCache()
+	if global.GVA_LOG == nil {
+		global.GVA_LOG = zap.NewNop()
+	}
+	cfg := config.Server{}
+	cfg.System.Env = "local"
+	cfg.JWT.SigningKey = "ph111-admin-signing-key-32-bytes"
+	cfg.JWT.AgentSigningKey = "ph111-agent-signing-key-32-byte"
+	cfg.JWT.CustomerSigningKey = "ph111-customer-signing-key-32-b"
+	cfg.JWT.Issuer = "tayara-ph111"
+	cfg.JWT.ExpiresTime = "1h"
+	cfg.JWT.BufferTime = "1h"
+	global.GVA_CONFIG = cfg
+	t.Cleanup(func() {
+		global.GVA_DB = prevDB
+		global.GVA_CONFIG = prevConfig
+		global.BlackCache = prevCache
+		global.GVA_LOG = prevLog
+	})
+
+	customer := bxapiModel.BxsUserProfile{
+		FullName: "Ph Eleven", Username: ph111CustomerUser, Email: ph111CustomerEmail,
+		Password: utils.BcryptHash(ph111CustomerPass), Status: "active",
+	}
+	if err := db.Create(&customer).Error; err != nil {
+		t.Fatalf("seed customer: %v", err)
+	}
+	agent := dxapiModel.DxAgentProfile{
+		CompanyName: "ph111-agent", BusinessEmail: ph111AgentEmail, Status: "active",
+		Password: utils.BcryptHash(ph111AgentPass),
+	}
+	if err := db.Create(&agent).Error; err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	env := &ph111Env{t: t, db: db, r: gin.New()}
+	env.r.POST("/user/login", bxapiApi.UserApi{}.Login)
+	env.r.POST("/agent/login", dxapiApi.AgentApi{}.Login)
+	return env
+}
+
+func (e *ph111Env) post(route, body string) *httptest.ResponseRecorder {
+	e.t.Helper()
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, route, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "10.50.0.1:45678"
+	e.r.ServeHTTP(w, req)
+	return w
+}
+
+// sampleTimes measures n sequential requests and returns the per-request wall clock.
+func (e *ph111Env) sampleTimes(route, body string, n int) []time.Duration {
+	e.t.Helper()
+	samples := make([]time.Duration, 0, n)
+	for i := 0; i < n; i++ {
+		start := time.Now()
+		e.post(route, body)
+		samples = append(samples, time.Since(start))
+	}
+	return samples
+}
+
+func ph111Quantile(samples []time.Duration, q float64) time.Duration {
+	if len(samples) == 0 {
+		return 0
+	}
+	sorted := append([]time.Duration(nil), samples...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	idx := int(q * float64(len(sorted)-1))
+	return sorted[idx]
+}
+
+// T-PH1-11a/b compare the timing of an unknown account with a known account + wrong password.
+// 50 samples each; tolerances are 10ms on the median and 30ms on p95 — one bcrypt cost-10
+// comparison dominates both paths here (~60ms), so a real difference (missing the bcrypt at
+// all) shows up as tens of milliseconds, well beyond the tolerance, while scheduler jitter on
+// an idle machine stays in the low single-digit milliseconds.
+func ph111CompareTimings(t *testing.T, env *ph111Env, route, missingBody, wrongBody, label string) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("timing test skipped in -short mode (run the full suite: go test -run T_PH1_11)")
+	}
+	const n = 50
+	// Warm up: first sqlite query and first bcrypt per path, so the samples measure steady state.
+	for i := 0; i < 3; i++ {
+		env.post(route, missingBody)
+		env.post(route, wrongBody)
+	}
+	missing := env.sampleTimes(route, missingBody, n)
+	wrong := env.sampleTimes(route, wrongBody, n)
+
+	missMedian, wrongMedian := ph111Quantile(missing, 0.5), ph111Quantile(wrong, 0.5)
+	missP95, wrongP95 := ph111Quantile(missing, 0.95), ph111Quantile(wrong, 0.95)
+	medianDiff := missMedian - wrongMedian
+	if medianDiff < 0 {
+		medianDiff = -medianDiff
+	}
+	p95Diff := missP95 - wrongP95
+	if p95Diff < 0 {
+		p95Diff = -p95Diff
+	}
+	t.Logf("%s: missing median=%v p95=%v | wrong-password median=%v p95=%v | diff median=%v p95=%v",
+		label, missMedian, missP95, wrongMedian, wrongP95, medianDiff, p95Diff)
+	if medianDiff >= 10*time.Millisecond {
+		t.Fatalf("%s: median timing differs by %v (tolerance 10ms): unknown accounts are enumerable", label, medianDiff)
+	}
+	if p95Diff >= 30*time.Millisecond {
+		t.Fatalf("%s: p95 timing differs by %v (tolerance 30ms): unknown accounts are enumerable", label, p95Diff)
+	}
+}
+
+func Test_T_PH1_11a_CustomerLoginTimingUniform(t *testing.T) {
+	env := newPH111Env(t)
+	ph111CompareTimings(t, env, "/user/login",
+		`{"username":"nonexistent-ph111@example.com","password":"whatever"}`,
+		fmt.Sprintf(`{"username":%q,"password":"definitely-wrong"}`, ph111CustomerUser),
+		"customer")
+}
+
+func Test_T_PH1_11b_AgentLoginTimingUniform(t *testing.T) {
+	env := newPH111Env(t)
+	ph111CompareTimings(t, env, "/agent/login",
+		`{"businessEmail":"nonexistent-ph111@example.com","password":"whatever"}`,
+		fmt.Sprintf(`{"businessEmail":%q,"password":"definitely-wrong"}`, ph111AgentEmail),
+		"agent")
+}
+
+// T-PH1-11c: the two rejections must be byte-identical, so the body itself carries no oracle.
+func Test_T_PH1_11c_LoginErrorBodiesIdentical(t *testing.T) {
+	env := newPH111Env(t)
+	cases := []struct {
+		name, route, missing, wrong string
+	}{
+		{"customer", "/user/login",
+			`{"username":"nonexistent-ph111@example.com","password":"whatever"}`,
+			fmt.Sprintf(`{"username":%q,"password":"definitely-wrong"}`, ph111CustomerUser)},
+		{"agent", "/agent/login",
+			`{"businessEmail":"nonexistent-ph111@example.com","password":"whatever"}`,
+			fmt.Sprintf(`{"businessEmail":%q,"password":"definitely-wrong"}`, ph111AgentEmail)},
+	}
+	for _, tc := range cases {
+		miss := env.post(tc.route, tc.missing)
+		wrong := env.post(tc.route, tc.wrong)
+		if miss.Code != wrong.Code {
+			t.Fatalf("%s: status differs: missing=%d wrong=%d", tc.name, miss.Code, wrong.Code)
+		}
+		if miss.Body.String() != wrong.Body.String() {
+			t.Fatalf("%s: body differs:\n missing=%s\n wrong  =%s", tc.name, miss.Body.String(), wrong.Body.String())
+		}
+		if strings.Contains(strings.ToLower(miss.Body.String()), "not found") ||
+			strings.Contains(strings.ToLower(miss.Body.String()), "does not exist") {
+			t.Fatalf("%s: rejection must not disclose account existence: %s", tc.name, miss.Body.String())
+		}
+		t.Logf("%s: both paths -> status=%d body=%s", tc.name, miss.Code, miss.Body.String())
+	}
+}
+
+// T-PH1-11d: the dummy hash is real, sits at the codebase's current cost, and actually costs
+// bcrypt time. This is a unit-level proof (the indirect half of "the dummy check runs").
+func Test_T_PH1_11d_DummyBcryptIsRealAndCurrent(t *testing.T) {
+	const dummyPassword = "dummy-password-for-timing-equalization"
+	if !utils.BcryptCheck(dummyPassword, utils.DummyPasswordHash) {
+		t.Fatal("DummyPasswordHash must be a valid bcrypt hash of its documented password")
+	}
+	wantCost, err := bcrypt.Cost([]byte(utils.BcryptHash("cost-probe")))
+	if err != nil {
+		t.Fatalf("cost of a fresh BcryptHash: %v", err)
+	}
+	gotCost, err := bcrypt.Cost([]byte(utils.DummyPasswordHash))
+	if err != nil {
+		t.Fatalf("dummy hash is not parseable bcrypt (a real check would return instantly): %v", err)
+	}
+	if gotCost != wantCost {
+		t.Fatalf("dummy hash cost %d != current BcryptHash cost %d: the timing would differ", gotCost, wantCost)
+	}
+	start := time.Now()
+	utils.BurnPasswordCheck("any-submitted-password")
+	elapsed := time.Since(start)
+	if elapsed < time.Millisecond {
+		t.Fatalf("BurnPasswordCheck returned in %v: it is not doing a real bcrypt comparison", elapsed)
+	}
+	t.Logf("D: dummy hash cost=%d (current BcryptHash cost=%d), one burn took %v, verifies=%v",
+		gotCost, wantCost, elapsed, utils.BcryptCheck(dummyPassword, utils.DummyPasswordHash))
 }
