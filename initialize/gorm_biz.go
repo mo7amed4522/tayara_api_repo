@@ -101,6 +101,7 @@ func bizModel() error {
 		&system.SysAdminProfile{},
 		&system.JwtBlacklist{},
 		&system.PasswordReset{},
+		&system.SysAccountAuditRecord{},
 	)
 	if err != nil {
 		return err

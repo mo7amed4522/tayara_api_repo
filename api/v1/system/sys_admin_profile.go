@@ -4,7 +4,6 @@ import (
 	"mime/multipart"
 
 	"github.com/gin-gonic/gin"
-	"github.com/mo7amed4522/tayara_api/global"
 	"github.com/mo7amed4522/tayara_api/middleware"
 	"github.com/mo7amed4522/tayara_api/model/common/response"
 	"github.com/mo7amed4522/tayara_api/model/system"
@@ -25,16 +24,12 @@ type SysAdminProfileApi struct{}
 //	@Success	200			{object}	response.Response
 //	@Router		/api/v1/system/register [post]
 func (SysAdminProfileApi) Register(c *gin.Context) {
-	// Check admin key. Fail closed: if no key is configured, admin registration is
-	// disabled entirely rather than left open. Set `system.super-admin-key` to enable it.
-	superAdminKey := global.GVA_CONFIG.System.SuperAdminKey
-	if superAdminKey == "" {
-		response.FailWithMessage("System admin registration is disabled: set system.super-admin-key", c)
-		return
-	}
-	provided := c.GetHeader("X-Admin-Key")
-	if provided != superAdminKey {
-		response.FailWithMessage("Unauthorized: invalid admin key", c)
+	// Check admin key before the body is read. Fail closed: if no key is configured, admin
+	// registration is disabled entirely rather than left open. Set `system.super-admin-key`
+	// to enable it. PH1-10: the check (and its audit row) lives in the service; the handler
+	// only supplies the presented key, the client ip and the request id.
+	if err := sysAdminProfile.VerifyRegistrationKey(c.GetHeader("X-Admin-Key"), c.ClientIP(), requestID(c)); err != nil {
+		response.FailWithMessage(err.Error(), c)
 		return
 	}
 	var req request.SysRegisterReq
@@ -60,13 +55,22 @@ func (SysAdminProfileApi) Register(c *gin.Context) {
 	}
 
 	// Call the service with both request and optional image
-	user, err := sysAdminProfile.Register(req, headerImageFile)
+	user, err := sysAdminProfile.Register(req, headerImageFile, c.GetHeader("X-Admin-Key"), c.ClientIP(), requestID(c))
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
 
 	response.OkWithData(user, c)
+}
+
+// requestID returns the request correlation id the audit row records. The API has no
+// request-id middleware, so the caller's X-Request-ID is used when present and "" otherwise.
+func requestID(c *gin.Context) string {
+	if id := c.GetHeader("X-Request-ID"); id != "" {
+		return id
+	}
+	return ""
 }
 
 // Login

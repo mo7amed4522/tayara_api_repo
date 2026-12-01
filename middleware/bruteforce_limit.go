@@ -1,11 +1,13 @@
 package middleware
 
 import (
+	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	systemService "github.com/mo7amed4522/tayara_api/service/system"
 )
 
 // In-memory fixed-window IP rate limiter used to protect the unauthenticated
@@ -113,6 +115,64 @@ func AuthRateLimit() gin.HandlerFunc {
 		}
 		c.Next()
 	}
+}
+
+const (
+	// adminRegisterLimit is the number of system-admin registrations allowed per IP within
+	// adminRegisterWindow. Registration of a privileged account is a rare, deliberate act:
+	// five per hour is enough for a small team onboarding from one office NAT address, and it
+	// caps what a leaked super-admin key can mint at five accounts per hour per instance.
+	adminRegisterLimit  = 5
+	adminRegisterWindow = time.Hour
+)
+
+var adminRegisterLimiter = newIPLimiter(adminRegisterLimit, adminRegisterWindow)
+
+// AdminRegisterLimit rate-limits the public system-admin registration route, per client IP
+// (there is no user yet) and independently of AuthRateLimit's 10/min credential budget. A
+// rejected attempt is audited here, not in the service: the rate limit is the route's, so the
+// service never runs and would have nothing to record.
+//
+// Fail-closed: if the limiter is unavailable (nil, e.g. misconfiguration, or the process could
+// not build it) the request is refused with 503 instead of being let through. The limiter is
+// in-process, so it has no external dependency to lose; the cost of that choice is that each
+// replica enforces its own budget (N replicas = N x the budget) — a multi-replica deployment
+// needs a shared store (PH3-8).
+func AdminRegisterLimit() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		limiter := adminRegisterLimiter
+		if limiter == nil {
+			auditRejectedRegistration(c)
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
+				"code": http.StatusServiceUnavailable,
+				"msg":  "registration temporarily unavailable, please retry later",
+			})
+			return
+		}
+		if !limiter.Allow(c.ClientIP()) {
+			auditRejectedRegistration(c)
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
+				"code": http.StatusTooManyRequests,
+				"msg":  "too many registration attempts, please retry later",
+			})
+			return
+		}
+		c.Next()
+	}
+}
+
+// auditRejectedRegistration records an attempt the limiter refused. The service never runs for
+// these, so the route layer is the only place that can write the row. Neither the body nor the
+// X-Admin-Key header is read here: the row carries the actor, the client ip and the request id.
+func auditRejectedRegistration(c *gin.Context) {
+	systemService.AccountAuditServiceApp.Record(systemService.AccountAuditEvent{
+		Actor:         systemService.AccountAuditActorSuperAdminKey,
+		Action:        systemService.AccountAuditActionAdminRegistrationCreate,
+		Outcome:       systemService.AccountAuditOutcomeFailure,
+		FailureReason: systemService.AccountAuditReasonRateLimited,
+		RequestIP:     c.ClientIP(),
+		RequestID:     c.GetHeader("X-Request-ID"),
+	})
 }
 
 // isAuthPath reports whether the request targets a credential endpoint.

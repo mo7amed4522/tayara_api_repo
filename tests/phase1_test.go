@@ -33,6 +33,7 @@ import (
 	bookingrouter "github.com/mo7amed4522/tayara_api/router/booking"
 	bxapiRouter "github.com/mo7amed4522/tayara_api/router/bxapi"
 	dxapiRouter "github.com/mo7amed4522/tayara_api/router/dxapi"
+	systemRouter "github.com/mo7amed4522/tayara_api/router/system"
 	paymentService "github.com/mo7amed4522/tayara_api/service/payment"
 	systemService "github.com/mo7amed4522/tayara_api/service/system"
 	"github.com/mo7amed4522/tayara_api/utils"
@@ -971,4 +972,220 @@ func Test_T_PH1_9e_AgentAndCustomerDomainsRevoked(t *testing.T) {
 		t.Fatal("revoking an unknown principal type must return an error")
 	}
 	t.Log("agent and customer domains: old sessions revoked, fresh sessions accepted")
+}
+
+// ---------------------------------------------------------------------------
+// T-PH1-10: public system-admin registration is rate-limited per IP and every
+// attempt, accepted or rejected, appends a row to sys_account_audit.
+// ---------------------------------------------------------------------------
+
+const ph110SuperAdminKey = "ph110-super-admin-key"
+
+type ph110Env struct {
+	t  *testing.T
+	r  *gin.Engine
+	db *gorm.DB
+}
+
+// newPH110Env mounts the REAL system router (so the route's rate-limit middleware is the one
+// under test) on an sqlite-backed engine.
+func newPH110Env(t *testing.T) *ph110Env {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(&systemModel.SysAdminProfile{}, &systemModel.SysAccountAuditRecord{}); err != nil {
+		t.Fatalf("migrate system models: %v", err)
+	}
+	prevDB, prevConfig, prevCache, prevLog := global.GVA_DB, global.GVA_CONFIG, global.BlackCache, global.GVA_LOG
+	global.GVA_DB = db
+	global.BlackCache = local_cache.NewCache()
+	if global.GVA_LOG == nil {
+		global.GVA_LOG = zap.NewNop()
+	}
+	cfg := config.Server{}
+	cfg.System.Env = "local"
+	cfg.System.SuperAdminKey = ph110SuperAdminKey
+	global.GVA_CONFIG = cfg
+	t.Cleanup(func() {
+		global.GVA_DB = prevDB
+		global.GVA_CONFIG = prevConfig
+		global.BlackCache = prevCache
+		global.GVA_LOG = prevLog
+	})
+
+	gin.SetMode(gin.TestMode)
+	env := &ph110Env{t: t, db: db, r: gin.New()}
+	systemRouter.SysAdminProfileRouter{}.InitSysAdminProfileRouter(env.r.Group(""), env.r.Group(""))
+	return env
+}
+
+// register posts a valid registration payload from the given client ip.
+func (e *ph110Env) register(ip, key, email string) *httptest.ResponseRecorder {
+	e.t.Helper()
+	body := fmt.Sprintf(`{"userName":%q,"password":"ph110-password","email":%q}`, "u+"+email, email)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/system/register", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if key != "" {
+		req.Header.Set("X-Admin-Key", key)
+	}
+	req.RemoteAddr = ip + ":34567"
+	e.r.ServeHTTP(w, req)
+	return w
+}
+
+func (e *ph110Env) auditRows() []systemModel.SysAccountAuditRecord {
+	e.t.Helper()
+	var rows []systemModel.SysAccountAuditRecord
+	if err := e.db.Order("id asc").Find(&rows).Error; err != nil {
+		e.t.Fatalf("read audit rows: %v", err)
+	}
+	return rows
+}
+
+func (e *ph110Env) auditRowsByReason(reason string) []systemModel.SysAccountAuditRecord {
+	e.t.Helper()
+	var rows []systemModel.SysAccountAuditRecord
+	if err := e.db.Where("action = ? AND failure_reason = ?", "admin.registration.create", reason).
+		Order("id asc").Find(&rows).Error; err != nil {
+		e.t.Fatalf("read audit rows by reason %q: %v", reason, err)
+	}
+	return rows
+}
+
+func (e *ph110Env) adminCount(email string) int64 {
+	e.t.Helper()
+	var n int64
+	if err := e.db.Model(&systemModel.SysAdminProfile{}).Where("email = ?", email).Count(&n).Error; err != nil {
+		e.t.Fatalf("count admins: %v", err)
+	}
+	return n
+}
+
+// A: five registrations per IP are accepted, the sixth is rejected and creates no account.
+func Test_T_PH1_10a_RegistrationRateLimit(t *testing.T) {
+	env := newPH110Env(t)
+	const ip = "10.30.10.1"
+	for i := 1; i <= 5; i++ {
+		email := fmt.Sprintf("a%d@example.com", i)
+		w := env.register(ip, ph110SuperAdminKey, email)
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"code":0`) {
+			t.Fatalf("registration %d from %s must succeed: status=%d body=%s", i, ip, w.Code, w.Body.String())
+		}
+		if env.adminCount(email) != 1 {
+			t.Fatalf("accepted registration %d did not create the account", i)
+		}
+	}
+	w := env.register(ip, ph110SuperAdminKey, "a6@example.com")
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("6th registration must be rate limited: want 429, got %d body=%s", w.Code, w.Body.String())
+	}
+	if env.adminCount("a6@example.com") != 0 {
+		t.Fatal("a rate-limited registration must not create an account")
+	}
+	// Per-IP, not global: another address still has its own budget.
+	if w := env.register("10.30.10.2", ph110SuperAdminKey, "a7@example.com"); w.Code != http.StatusOK {
+		t.Fatalf("a different ip must not inherit the exhausted budget: want 200, got %d body=%s", w.Code, w.Body.String())
+	}
+	t.Logf("A: 5 accepted, 6th rejected status=%d body=%s; another ip accepted", w.Code, w.Body.String())
+}
+
+// B: a successful registration writes action/outcome/target/ip/actor-hash.
+func Test_T_PH1_10b_SuccessWritesAuditRow(t *testing.T) {
+	env := newPH110Env(t)
+	const ip = "10.30.20.1"
+	w := env.register(ip, ph110SuperAdminKey, "b@example.com")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"code":0`) {
+		t.Fatalf("registration must succeed: status=%d body=%s", w.Code, w.Body.String())
+	}
+	var admin systemModel.SysAdminProfile
+	if err := env.db.Where("email = ?", "b@example.com").First(&admin).Error; err != nil {
+		t.Fatalf("load created admin: %v", err)
+	}
+	rows := env.auditRows()
+	if len(rows) != 1 {
+		t.Fatalf("want exactly 1 audit row, got %d", len(rows))
+	}
+	row := rows[0]
+	if row.Action != "admin.registration.create" || row.Outcome != "success" || row.FailureReason != "" {
+		t.Fatalf("unexpected success row: action=%q outcome=%q reason=%q", row.Action, row.Outcome, row.FailureReason)
+	}
+	if row.TargetType != "system_admin" || row.TargetID != admin.ID {
+		t.Fatalf("audit target must be the new account: type=%q id=%d want id=%d", row.TargetType, row.TargetID, admin.ID)
+	}
+	if row.RequestIP != ip || row.Actor != "system:super-admin-key" {
+		t.Fatalf("unexpected actor/ip: actor=%q ip=%q", row.Actor, row.RequestIP)
+	}
+	if row.ActorKeyHash != systemService.HashActorKey(ph110SuperAdminKey) || len(row.ActorKeyHash) != 16 {
+		t.Fatalf("actor key hash must be the 16-char sha256 fingerprint, got %q", row.ActorKeyHash)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", row), ph110SuperAdminKey) {
+		t.Fatal("the audit row must never contain the super-admin key")
+	}
+	t.Logf("B: %+v", row)
+}
+
+// C: an invalid key is rejected with the existing response and audited without a target or the key.
+func Test_T_PH1_10c_InvalidKeyWritesAuditRow(t *testing.T) {
+	env := newPH110Env(t)
+	const ip = "10.30.30.1"
+	const badKey = "ph110-wrong-key"
+	w := env.register(ip, badKey, "c@example.com")
+	// Existing behaviour (unchanged): HTTP 200 with a non-zero business code and this message.
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Unauthorized: invalid admin key") {
+		t.Fatalf("invalid key must keep the existing rejection: status=%d body=%s", w.Code, w.Body.String())
+	}
+	if env.adminCount("c@example.com") != 0 {
+		t.Fatal("an invalid key must not create an account")
+	}
+	rows := env.auditRowsByReason("invalid_super_admin_key")
+	if len(rows) != 1 {
+		t.Fatalf("want exactly 1 invalid_super_admin_key row, got %d", len(rows))
+	}
+	row := rows[0]
+	if row.Outcome != "failure" || row.TargetID != 0 || row.TargetType != "" {
+		t.Fatalf("unexpected failure row: outcome=%q target_id=%d target_type=%q", row.Outcome, row.TargetID, row.TargetType)
+	}
+	if row.RequestIP != ip || row.Actor != "system:super-admin-key" {
+		t.Fatalf("unexpected actor/ip: actor=%q ip=%q", row.Actor, row.RequestIP)
+	}
+	blob, err := json.Marshal(row)
+	if err != nil {
+		t.Fatalf("marshal audit row: %v", err)
+	}
+	// A8: the credential never lands in the table; only a truncated hash does.
+	if strings.Contains(string(blob), badKey) || strings.Contains(string(blob), ph110SuperAdminKey) {
+		t.Fatalf("audit row leaked a key: %s", blob)
+	}
+	if row.ActorKeyHash != systemService.HashActorKey(badKey) || len(row.ActorKeyHash) != 16 {
+		t.Fatalf("actor key hash must be a 16-char sha256 fingerprint, got %q", row.ActorKeyHash)
+	}
+	t.Logf("C: invalid key body=%s row=%s", w.Body.String(), blob)
+}
+
+// D: the rate-limited attempt itself is audited (the service never runs for it).
+func Test_T_PH1_10d_RateLimitedAttemptWritesAuditRow(t *testing.T) {
+	env := newPH110Env(t)
+	const ip = "10.30.40.1"
+	var last *httptest.ResponseRecorder
+	for i := 1; i <= 6; i++ {
+		last = env.register(ip, ph110SuperAdminKey, fmt.Sprintf("d%d@example.com", i))
+		if i < 6 && last.Code != http.StatusOK {
+			t.Fatalf("registration %d must be accepted: status=%d body=%s", i, last.Code, last.Body.String())
+		}
+	}
+	if last.Code != http.StatusTooManyRequests {
+		t.Fatalf("6th registration must be rate limited: want 429, got %d", last.Code)
+	}
+	rows := env.auditRowsByReason("rate_limited")
+	if len(rows) != 1 {
+		t.Fatalf("want exactly 1 rate_limited row, got %d", len(rows))
+	}
+	row := rows[0]
+	if row.Outcome != "failure" || row.TargetID != 0 || row.RequestIP != ip {
+		t.Fatalf("unexpected rate_limited row: outcome=%q target_id=%d ip=%q", row.Outcome, row.TargetID, row.RequestIP)
+	}
+	t.Logf("D: 6th status=%d body=%s row=%+v", last.Code, last.Body.String(), row)
 }
