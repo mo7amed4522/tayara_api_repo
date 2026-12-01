@@ -37,8 +37,8 @@ type ApproveDocumentReq struct {
 type BookingDocumentReq struct {
 	BookingID    uint   `json:"bookingId" binding:"required"`
 	DocRole      string `json:"docRole" binding:"required"` // agent_confirmation|issued_ticket|kyc_file
-	FileURL      string `json:"-"`                           // storage key, set by the server
-	OriginalName string `json:"-"`                           // sanitized name, set by the server
+	FileURL      string `json:"-"`                          // storage key, set by the server
+	OriginalName string `json:"-"`                          // sanitized name, set by the server
 }
 
 // KYCReviewReq admin approves or rejects the user KYC for a booking.

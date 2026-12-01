@@ -1,18 +1,30 @@
 package tests
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/mo7amed4522/tayara_api/config"
 	"github.com/mo7amed4522/tayara_api/global"
+	bookingModel "github.com/mo7amed4522/tayara_api/model/booking"
 	paymentModel "github.com/mo7amed4522/tayara_api/model/payment"
 	paymentReq "github.com/mo7amed4522/tayara_api/model/payment/request"
+	bookingrouter "github.com/mo7amed4522/tayara_api/router/booking"
 	paymentService "github.com/mo7amed4522/tayara_api/service/payment"
 	"github.com/mo7amed4522/tayara_api/utils"
+	"github.com/mo7amed4522/tayara_api/utils/signedurl"
 	"gorm.io/gorm"
 )
 
@@ -141,4 +153,250 @@ func Test_T_PH1_6_ScopedReadsFailClosed(t *testing.T) {
 		t.Fatalf("ScopeAll payouts: want 3 rows, got total=%d rows=%d", ptotal, len(plist))
 	}
 	t.Logf("ScopeForAll() payouts: total=%d rows=%d", ptotal, len(plist))
+}
+
+// T-PH1-7: a booking document can only be fetched through a signed, expiring link minted for a
+// principal that currently owns the document's booking. Cross-customer reads answer 404 (never
+// 403, never the bytes), customer/agent links are single-use, and every attempt is audited.
+func Test_T_PH1_7_DocumentFetchGatedAndAudited(t *testing.T) {
+	stored := []byte("%PDF-1.4 passport scan of C1 - secret bytes")
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "booking-docs"), 0o755); err != nil {
+		t.Fatalf("create upload dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "booking-docs", "c1-passport.pdf"), stored, 0o600); err != nil {
+		t.Fatalf("write stored document: %v", err)
+	}
+	storageKey := "uploads/booking-docs/c1-passport.pdf"
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(
+		&bookingModel.Booking{}, &bookingModel.BookingTraveler{}, &bookingModel.TravelerDocument{},
+		&bookingModel.BookingDocument{}, &bookingModel.DocumentAccessLog{},
+	); err != nil {
+		t.Fatalf("migrate booking models: %v", err)
+	}
+
+	const (
+		customer1 = uint(101)
+		customer2 = uint(202)
+		agentID   = uint(7)
+		adminID   = uint(1)
+	)
+	b1 := bookingModel.Booking{BookingCode: "BK-C1", UserID: customer1, AgentID: agentID, BookingStatus: "docs_pending"}
+	b2 := bookingModel.Booking{BookingCode: "BK-C2", UserID: customer2, AgentID: agentID, BookingStatus: "docs_pending"}
+	if err := db.Create(&b1).Error; err != nil {
+		t.Fatalf("seed booking C1: %v", err)
+	}
+	if err := db.Create(&b2).Error; err != nil {
+		t.Fatalf("seed booking C2: %v", err)
+	}
+	d1 := bookingModel.BookingDocument{BookingID: b1.ID, DocRole: "kyc_file", FileURL: storageKey, OriginalName: "c1-passport.pdf", UploaderRole: "user", Status: "uploaded"}
+	d2 := bookingModel.BookingDocument{BookingID: b2.ID, DocRole: "kyc_file", FileURL: "uploads/booking-docs/c2.pdf", OriginalName: "c2.pdf", UploaderRole: "user", Status: "uploaded"}
+	if err := db.Create(&d1).Error; err != nil {
+		t.Fatalf("seed document C1: %v", err)
+	}
+	if err := db.Create(&d2).Error; err != nil {
+		t.Fatalf("seed document C2: %v", err)
+	}
+
+	prevDB, prevConfig := global.GVA_DB, global.GVA_CONFIG
+	global.GVA_DB = db
+	cfg := config.Server{}
+	// local: no Redis in the test process, and single-use enforcement only falls back to the
+	// in-process replay store in local/develop (release refuses to start without Redis).
+	cfg.System.Env = "local"
+	cfg.System.OssType = "local"
+	cfg.Local.Path = "uploads"
+	cfg.Local.StorePath = dir
+	cfg.Storage.SignedURLTTLSeconds = 300
+	global.GVA_CONFIG = cfg
+	signedurl.SetKey([]byte("t-ph1-7-test-signing-key-32b!!"))
+	t.Cleanup(func() {
+		global.GVA_DB = prevDB
+		global.GVA_CONFIG = prevConfig
+	})
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	// Mount the real booking router: the /documents/url handlers on the customer, agent and
+	// admin guard groups plus /documents/fetch on the unguarded public group. The auth guard is
+	// replaced by a header-driven principal so the test can act as C1, C2, the agent or an admin.
+	public := r.Group("")
+	bx := r.Group("")
+	manage := r.Group("")
+	system := r.Group("")
+	actor := func() gin.HandlerFunc {
+		return func(c *gin.Context) {
+			var p utils.Principal
+			switch c.GetHeader("X-Test-Actor") {
+			case "c1":
+				p = utils.Principal{Type: utils.PrincipalCustomer, ID: customer1}
+			case "c2":
+				p = utils.Principal{Type: utils.PrincipalCustomer, ID: customer2}
+			case "agent":
+				p = utils.Principal{Type: utils.PrincipalAgent, ID: agentID}
+			case "admin":
+				p = utils.Principal{Type: utils.PrincipalSystemAdmin, ID: adminID}
+			}
+			utils.SetPrincipal(c, p)
+			c.Next()
+		}
+	}
+	bx.Use(actor())
+	manage.Use(actor())
+	system.Use(actor())
+	bookingrouter.BookingRouter{}.InitBookingRouter(public, bx, manage, system)
+
+	issue := func(as, route string, documentID uint) (int, string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, route+"?kind=booking&documentId="+strconv.FormatUint(uint64(documentID), 10), nil)
+		req.Header.Set("X-Test-Actor", as)
+		r.ServeHTTP(w, req)
+		var body struct {
+			Data struct {
+				URL string `json:"url"`
+			} `json:"data"`
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &body)
+		return w.Code, body.Data.URL
+	}
+	fetch := func(link string) *httptest.ResponseRecorder {
+		t.Helper()
+		u, perr := url.Parse(link)
+		if perr != nil {
+			t.Fatalf("parse issued url %q: %v", link, perr)
+		}
+		w := httptest.NewRecorder()
+		path := u.Path
+		if u.RawQuery != "" {
+			path += "?" + u.RawQuery
+		}
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w
+	}
+
+	// --- C1 fetches C1's doc: allowed, URL returned ---
+	code, ownURL := issue("c1", "/api/v1/booking/documents/url", d1.ID)
+	if code != http.StatusOK || !strings.Contains(ownURL, "/api/v1/booking/documents/fetch?token=") {
+		t.Fatalf("C1 own doc: want 200 + signed url, got %d url=%q", code, ownURL)
+	}
+	t.Logf("C1 issue own doc: %d url=%s", code, ownURL)
+
+	// --- C2 fetches C1's doc: 404, and it must not reveal that the row exists ---
+	code, leakedURL := issue("c2", "/api/v1/booking/documents/url", d1.ID)
+	if code != http.StatusNotFound || leakedURL != "" {
+		t.Fatalf("C2 cross-customer issue: want 404 with no url, got %d url=%q", code, leakedURL)
+	}
+	t.Logf("C2 issue C1 doc: %d (no url)", code)
+
+	// --- C1 consumes its link once: the bytes stream and the link is spent ---
+	w := fetch(ownURL)
+	if w.Code != http.StatusOK || !strings.EqualFold(w.Body.String(), string(stored)) {
+		t.Fatalf("C1 fetch: want 200 + document bytes, got %d body=%q", w.Code, w.Body.String())
+	}
+	t.Logf("C1 fetch bytes: %d content-type=%s bytes=%d", w.Code, w.Header().Get("Content-Type"), w.Body.Len())
+
+	// --- C2 reuses C1's spent URL: single-use refuses it with the same generic 401 ---
+	replay := fetch(ownURL)
+	if replay.Code != http.StatusUnauthorized && replay.Code != http.StatusNotFound {
+		t.Fatalf("C2 replay of C1's url: want 401 or 404, got %d body=%q", replay.Code, replay.Body.String())
+	}
+	if strings.Contains(replay.Body.String(), string(stored)) {
+		t.Fatalf("C2 replaying C1's url leaked the document bytes")
+	}
+	t.Logf("C2 replay of C1 spent url: %d", replay.Code)
+
+	// --- admin: 200 + URL, reusable within the TTL, audited as admin_fetch ---
+	code, adminURL := issue("admin", "/api/v1/booking/admin/documents/url", d1.ID)
+	if code != http.StatusOK || adminURL == "" {
+		t.Fatalf("admin issue: want 200 + url, got %d url=%q", code, adminURL)
+	}
+	aw := fetch(adminURL)
+	if aw.Code != http.StatusOK || !strings.EqualFold(aw.Body.String(), string(stored)) {
+		t.Fatalf("admin fetch bytes: want 200 + document bytes, got %d body=%q", aw.Code, aw.Body.String())
+	}
+	if aw.Header().Get("Content-Type") != "application/pdf" {
+		t.Fatalf("admin fetch must stream the document mime type, got %q", aw.Header().Get("Content-Type"))
+	}
+	t.Logf("admin fetch bytes: %d content-type=%s bytes=%d", aw.Code, aw.Header().Get("Content-Type"), aw.Body.Len())
+	// Admin links are expiring, not single-use: a reviewer may re-download.
+	if again := fetch(adminURL); again.Code != http.StatusOK {
+		t.Fatalf("admin re-download: want 200, got %d", again.Code)
+	}
+
+	var adminAudit int64
+	if err := db.Model(&bookingModel.DocumentAccessLog{}).
+		Where("purpose = ? AND success = ? AND actor_type = ? AND actor_id = ?",
+			signedurl.PurposeAdminFetch, true, "admin", adminID).Count(&adminAudit).Error; err != nil {
+		t.Fatalf("count admin audit rows: %v", err)
+	}
+	if adminAudit < 3 {
+		t.Fatalf("admin fetch must be audited per call: want >= 3 rows, got %d", adminAudit)
+	}
+	t.Logf("admin audit rows (purpose=admin_fetch): %d", adminAudit)
+
+	// --- unknown, expired and forged tokens all answer one generic 401 ---
+	if w := fetch("http://example.com/api/v1/booking/documents/fetch"); w.Code != http.StatusUnauthorized {
+		t.Fatalf("no token: want 401, got %d", w.Code)
+	}
+	expired, err := signedurl.SignWithExpiry(signedurl.Payload{
+		Kind: "booking", DocumentID: d1.ID, PrincipalID: customer1, Purpose: signedurl.PurposeCustomerFetch,
+	}, time.Now().Add(-time.Minute))
+	if err != nil {
+		t.Fatalf("sign expired token: %v", err)
+	}
+	if _, verr := signedurl.Verify(expired); !errors.Is(verr, signedurl.ErrExpired) {
+		t.Fatalf("expired token must verify as ErrExpired, got %v", verr)
+	}
+	if w := fetch("http://example.com/api/v1/booking/documents/fetch?token=" + url.QueryEscape(expired)); w.Code != http.StatusUnauthorized {
+		t.Fatalf("expired token: want 401, got %d", w.Code)
+	}
+
+	fresh, err := signedurl.SignWithExpiry(signedurl.Payload{
+		Kind: "booking", DocumentID: d1.ID, PrincipalID: customer1, Purpose: signedurl.PurposeCustomerFetch,
+	}, time.Now().Add(2*time.Minute))
+	if err != nil {
+		t.Fatalf("sign fresh token: %v", err)
+	}
+	parts := strings.Split(fresh, ".")
+	if len(parts) != 2 {
+		t.Fatalf("unexpected token shape: %q", fresh)
+	}
+	tampered := "A" + parts[0][1:] + "." + parts[1]
+	if _, verr := signedurl.Verify(tampered); !errors.Is(verr, signedurl.ErrBadSignature) {
+		t.Fatalf("tampered token must verify as ErrBadSignature, got %v", verr)
+	}
+	if w := fetch("http://example.com/api/v1/booking/documents/fetch?token=" + url.QueryEscape(tampered)); w.Code != http.StatusUnauthorized {
+		t.Fatalf("bad signature: want 401, got %d", w.Code)
+	}
+
+	// --- the agent that owns the booking may fetch it; that booking's customer may not ---
+	if code, agentURL := issue("agent", "/api/v1/booking/manage/documents/url", d1.ID); code != http.StatusOK || agentURL == "" {
+		t.Fatalf("agent issue for own booking: want 200 + url, got %d", code)
+	} else {
+		t.Logf("agent issue own booking: %d", code)
+	}
+
+	// --- audit trail covers both the allow and the refusal ---
+	var notFoundRows int64
+	if err := db.Model(&bookingModel.DocumentAccessLog{}).
+		Where("action = ? AND success = ? AND failure_reason = ?", "fetch", false, "not_found").
+		Count(&notFoundRows).Error; err != nil {
+		t.Fatalf("count refusal audit rows: %v", err)
+	}
+	if notFoundRows == 0 {
+		t.Fatalf("a refused cross-customer fetch must write an audit row")
+	}
+	var okRows, reusedRows int64
+	db.Model(&bookingModel.DocumentAccessLog{}).Where("action = ? AND success = ?", "fetch", true).Count(&okRows)
+	db.Model(&bookingModel.DocumentAccessLog{}).Where("failure_reason = ?", "token_reused").Count(&reusedRows)
+	t.Logf("audit rows: success=%d not_found=%d token_reused=%d total_admin=%d", okRows, notFoundRows, reusedRows, adminAudit)
+	if okRows == 0 || reusedRows == 0 {
+		t.Fatalf("audit trail incomplete: success=%d reused=%d", okRows, reusedRows)
+	}
 }

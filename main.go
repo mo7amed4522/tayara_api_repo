@@ -7,6 +7,7 @@ import (
 	"github.com/mo7amed4522/tayara_api/global"
 	"github.com/mo7amed4522/tayara_api/initialize"
 	"github.com/mo7amed4522/tayara_api/utils"
+	"github.com/mo7amed4522/tayara_api/utils/signedurl"
 	_ "go.uber.org/automaxprocs"
 	"go.uber.org/zap"
 )
@@ -39,6 +40,9 @@ func main() {
 	// Fail closed when AES_KEY is missing or the wrong length: the process must not
 	// start with a placeholder or empty AES key.
 	utils.MustLoadAESKey()
+	// PH1-7: document download links are HMAC-signed. A missing SIGNED_URL_KEY stops the
+	// boot outside local/develop instead of falling back to a shared placeholder secret.
+	signedurl.MustLoadKey()
 	initialize.Firebase()
 	global.GVA_DB = initialize.Gorm() // Initialize MySQL for Tayara project
 	initialize.Timer()                // Initialize cron
