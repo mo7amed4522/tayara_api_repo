@@ -4,13 +4,13 @@ import (
 	"testing"
 
 	"github.com/mo7amed4522/tayara_api/model/bxapi/response"
-	"github.com/mo7amed4522/tayara_api/model/catalog"
+	catalogResp "github.com/mo7amed4522/tayara_api/model/catalog/response"
 )
 
 func TestRecommendationWishlistFlagsAreOverlaidPerUser(t *testing.T) {
 	publicPool := []response.CustomerRecommendedResult{
-		{Package: catalog.Package{ID: 11}},
-		{Package: catalog.Package{ID: 22}},
+		{PackageView: catalogResp.PackageView{ID: 11}},
+		{PackageView: catalogResp.PackageView{ID: 22}},
 	}
 	userOne := append([]response.CustomerRecommendedResult(nil), publicPool...)
 	userTwo := append([]response.CustomerRecommendedResult(nil), publicPool...)

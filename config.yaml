@@ -116,6 +116,10 @@ local:
     path: uploads                         # Upload directory path
     store-path: uploads                   # Stored files path
 
+# gated document downloads (PH1-7): lifetime of a signed fetch link
+storage:
+    signed-url-ttl-seconds: 300           # 5 minutes; the HMAC key comes from SIGNED_URL_KEY
+
 # autocode configuration
 autocode:
     transfer-restart: true                # Restart server after code generation

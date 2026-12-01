@@ -46,7 +46,9 @@ func initBizRouter(routers ...*gin.RouterGroup) {
 
 	// booking lifecycle (user requests, agent reviews/offers, admin monitors/force-cancels)
 	// PH1-5: the buyer group is the customer guard (X-token), not publicGroup anymore.
-	router.RouterGroupApp.Booking.InitBookingRouter(bxPrivate, managePrivate, systemPrivate)
+	// PH1-7: publicGroup is passed only so the token-authenticated document fetch route can
+	// be mounted outside every auth guard.
+	router.RouterGroupApp.Booking.InitBookingRouter(publicGroup, bxPrivate, managePrivate, systemPrivate)
 
 	// payment (user opens payment + Stripe webhook; admin captures/refunds; agent payout views)
 	// PH1-5: creating a payment moved behind the customer guard; the provider webhooks

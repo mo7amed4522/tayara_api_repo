@@ -330,16 +330,21 @@ func pkgCurrency(_ catalog.Package) string {
 
 // --- read side (scoping enforced at the service boundary) ---
 
+// GetOwnBooking returns a booking the customer owns. The customer is not a third party to
+// its own travel documents, so their own passport/DOB/email/phone come back in full.
 func (b *BookingServices) GetOwnBooking(userID, id uint) (*response.BookingDetail, error) {
-	return b.buildDetail(global.GVA_DB.Where("user_id = ?", userID), id)
+	return b.buildDetail(utils.ScopeForCustomer(userID), global.GVA_DB.Where("user_id = ?", userID), id)
 }
 
+// GetAgentBooking returns a booking the vendor owns. Traveler PII is masked until the
+// booking reaches processing (see revealTravelerPII).
 func (b *BookingServices) GetAgentBooking(agentID, id uint) (*response.BookingDetail, error) {
-	return b.buildDetail(global.GVA_DB.Where("agent_id = ?", agentID), id)
+	return b.buildDetail(utils.ScopeForAgent(agentID), global.GVA_DB.Where("agent_id = ?", agentID), id)
 }
 
+// GetBooking is the unscoped read: admin only, by construction.
 func (b *BookingServices) GetBooking(id uint) (*response.BookingDetail, error) {
-	return b.buildDetail(global.GVA_DB, id)
+	return b.buildDetail(utils.ScopeForAll(), global.GVA_DB, id)
 }
 
 func (b *BookingServices) ListOwnBookings(userID uint, req request.BookingPageReq) ([]booking.Booking, int64, int64, error) {
@@ -354,7 +359,14 @@ func (b *BookingServices) ListAllBookings(req request.BookingPageReq) ([]booking
 	return b.page(global.GVA_DB.Model(&booking.Booking{}), req)
 }
 
-func (b *BookingServices) buildDetail(scoped *gorm.DB, id uint) (*response.BookingDetail, error) {
+// buildDetail is the single response builder for a booking. The caller's scope is an
+// argument, not an afterthought: the field-level visibility contract (Doc 1 §6.2) is decided
+// here, once, so every route that reads a booking gets the same rule and no handler can
+// forget to mask.
+func (b *BookingServices) buildDetail(scope utils.Scope, scoped *gorm.DB, id uint) (*response.BookingDetail, error) {
+	if err := scope.Check("booking.buildDetail"); err != nil {
+		return nil, err
+	}
 	if global.GVA_DB == nil {
 		return nil, errors.New("db not init")
 	}
@@ -381,8 +393,147 @@ func (b *BookingServices) buildDetail(scoped *gorm.DB, id uint) (*response.Booki
 	if err := global.GVA_DB.Where("booking_id = ?", bid).Order("created_at desc").Find(&documents).Error; err != nil {
 		return nil, err
 	}
-	return &response.BookingDetail{Booking: bk, Travelers: travelers, Offers: offers,
-		Documents: documents, StatusHistory: statusHistory}, nil
+
+	// The gate reads booking_status from the row loaded above, in the same call, for the
+	// same scoped query. It is never a cache value and never a client-supplied status.
+	reveal := revealTravelerPII(scope, bk.BookingStatus)
+	revealContact := allowFullDOBAndContact(scope)
+
+	travelerViews := make([]response.TravelerView, 0, len(travelers))
+	for _, tr := range travelers {
+		travelerViews = append(travelerViews, buildTravelerView(tr, reveal, revealContact))
+	}
+	offerViews := make([]response.OfferView, 0, len(offers))
+	for _, o := range offers {
+		offerViews = append(offerViews, response.OfferView{
+			ID: o.ID, BookingID: o.BookingID, AgentID: o.AgentID, FinalPrice: o.FinalPrice,
+			AvailableDates: o.AvailableDates, Notes: o.Notes, Status: o.Status,
+			RejectedReason: o.RejectedReason, AlternativeDatesSuggested: o.AlternativeDatesSuggested,
+			OfferedAt: o.OfferedAt, RespondedAt: o.RespondedAt, ExpiresAt: o.ExpiresAt,
+			CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt,
+		})
+	}
+	documentViews := make([]response.DocumentView, 0, len(documents))
+	for _, d := range documents {
+		// Metadata only: the stored key never reaches a client. Bytes are reached through
+		// the signed, audited /documents/url route (PH1-7).
+		documentViews = append(documentViews, response.DocumentView{
+			ID: d.ID, BookingID: d.BookingID, DocRole: d.DocRole, OriginalName: d.OriginalName,
+			UploaderRole: d.UploaderRole, Status: d.Status,
+			CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt,
+		})
+	}
+	historyViews := make([]response.StatusHistoryView, 0, len(statusHistory))
+	for _, h := range statusHistory {
+		historyViews = append(historyViews, response.StatusHistoryView{
+			ID: h.ID, BookingID: h.BookingID, ActorType: h.ActorType, ActorID: h.ActorID,
+			FromStatus: h.FromStatus, ToStatus: h.ToStatus, Notes: h.Notes,
+			CreatedAt: h.CreatedAt, UpdatedAt: h.UpdatedAt,
+		})
+	}
+
+	return &response.BookingDetail{
+		BookingHeaderView: response.BookingHeaderViewFrom(bk, scope.Kind == utils.ScopeAll),
+		Travelers:         travelerViews,
+		Offers:            offerViews,
+		Documents:         documentViews,
+		StatusHistory:     historyViews,
+	}, nil
+}
+
+// bookingStatusRank orders the lifecycle so "at or after processing" is a comparison, not a
+// list that has to be kept in sync in five places. Terminal off-path states rank below
+// requested: a cancelled or refunded booking never reveals a passport.
+func bookingStatusRank(status string) int {
+	switch status {
+	case constants.BookingStatusRequested:
+		return 1
+	case constants.BookingStatusAgentReviewing:
+		return 2
+	case constants.BookingStatusPriceConfirmed, constants.BookingStatusPriceExpired:
+		return 3
+	case constants.BookingStatusAwaitingPayment:
+		return 4
+	case constants.BookingStatusPaymentAuthorized:
+		return 5
+	case constants.BookingStatusPaidConfirmed:
+		return 6
+	case constants.BookingStatusDocsPending, constants.BookingStatusKycPending, constants.BookingStatusDocsPendingCorrection:
+		return 7
+	case constants.BookingStatusDocsSubmitted:
+		return 8
+	case constants.BookingStatusKycApproved:
+		return 9
+	case constants.BookingStatusProcessing:
+		return 10
+	case constants.BookingStatusIssuedReady, constants.BookingStatusBookingConfirmed:
+		return 11
+	case constants.BookingStatusCompleted:
+		return 12
+	default:
+		return 0
+	}
+}
+
+// revealTravelerPII is the field-level visibility contract from Doc 1 §6.2:
+//
+//   - ScopeAll (admin) sees everything — they are reviewing the file, and the audit log
+//     records the fact that they looked.
+//   - ScopeCustomer sees their OWN booking in full: the customer is not a third party to
+//     their own passport. The scoped query already proved ownership.
+//   - ScopeAgent sees the passport in full only once the booking reached "processing" (a
+//     ticket cannot be issued without it) and never before. DOB and email stay masked
+//     either way.
+//   - Anything else is masked: unknown callers get less, never more.
+func revealTravelerPII(scope utils.Scope, bookingStatus string) bool {
+	switch scope.Kind {
+	case utils.ScopeAll, utils.ScopeSelf, utils.ScopeCustomer:
+		return true
+	case utils.ScopeAgent:
+		return bookingStatusRank(bookingStatus) >= bookingStatusRank(constants.BookingStatusProcessing)
+	default:
+		return false
+	}
+}
+
+// allowFullDOBAndContact reports whether DOB, email and phone are shown in full. Only the
+// admin and the owning customer get them: the plan never unmasks them for a vendor.
+func allowFullDOBAndContact(scope utils.Scope) bool {
+	switch scope.Kind {
+	case utils.ScopeAll, utils.ScopeSelf, utils.ScopeCustomer:
+		return true
+	default:
+		return false
+	}
+}
+
+// buildTravelerView masks or reveals one traveler. The masked value lives in the same field
+// when revealed (passport_masked == full passport): there is exactly one field per PII item,
+// so a client can never read a raw value through a second "compat" key.
+func buildTravelerView(t booking.BookingTraveler, revealPassport, revealContact bool) response.TravelerView {
+	v := response.TravelerView{
+		ID: t.ID, BookingID: t.BookingID, IsBooker: t.IsBooker, FullName: t.FullName,
+		NationalityID: t.NationalityID, PassportExpiry: t.PassportExpiry,
+		AdultOrChild: t.AdultOrChild, DocStatus: t.DocStatus,
+		PassportMasked: utils.MaskPassport(t.PassportNumber),
+		EmailMasked:    utils.MaskEmail(t.Email),
+		PhoneMasked:    utils.MaskPhone(t.Phone),
+		CreatedAt:      t.CreatedAt, UpdatedAt: t.UpdatedAt,
+	}
+	if t.DOB != nil {
+		v.DOBMonthYear = utils.MaskDOB(*t.DOB)
+	}
+	if revealPassport {
+		v.PassportMasked = t.PassportNumber
+	}
+	if revealContact {
+		v.EmailMasked = t.Email
+		v.PhoneMasked = t.Phone
+		if t.DOB != nil {
+			v.DOBMonthYear = t.DOB.Format("2006-01-02")
+		}
+	}
+	return v
 }
 
 func (b *BookingServices) page(db *gorm.DB, req request.BookingPageReq) ([]booking.Booking, int64, int64, error) {
@@ -460,6 +611,7 @@ func insertTravelers(tx *gorm.DB, bookingID uint, travelers []request.TravelerRe
 			PassportExpiry: parseDate(t.PassportExpiry),
 			AdultOrChild:   t.AdultOrChild,
 			Email:          t.Email,
+			Phone:          t.Phone,
 			DocStatus:      "missing",
 		})
 	}

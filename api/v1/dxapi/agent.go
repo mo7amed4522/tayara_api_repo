@@ -90,7 +90,7 @@ func (AgentApi) ChangePassword(c *gin.Context) {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
-	if err := agentService.AgentServices.ChangePassword(agentID, req); err != nil {
+	if err := agentService.AgentServices.ChangePassword(agentID, req, c.ClientIP(), c.GetHeader("X-Request-ID")); err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}

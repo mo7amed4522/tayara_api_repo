@@ -50,7 +50,7 @@ func (s CustomTripCustomerServices) GetActiveTemplateByDestination(destinationCo
 		return nil, errors.New("active template not found for this destination")
 	}
 
-	out := &catResp.CustomTripTemplatePublic{CustomTripTemplate: tpl}
+	out := &catResp.CustomTripTemplatePublic{CustomTripTemplateView: catResp.CustomTripTemplateViewFrom(tpl)}
 
 	// Country display data for the join rows (id/name/image), preserving template order.
 	countryIDs := make([]uint, 0, len(tpl.Countries))
@@ -164,7 +164,7 @@ func (s CustomTripCustomerServices) GetPublicTemplateByCountry(destinationCountr
 	if err != nil {
 		return nil, err
 	}
-	tpl := public.CustomTripTemplate
+	tpl := public.CustomTripTemplateView
 
 	detail := &catResp.CustomTripPublicDetail{
 		ID:                 tpl.ID,
@@ -205,7 +205,7 @@ func (s CustomTripCustomerServices) activePackageIDs(agentID, destinationCountry
 
 // buildTransportOptions maps the template's stored transport keys to priced fare options. There is
 // no transport price table yet, so labels/prices come from the static builder defaults.
-func buildTransportOptions(tpl *catalog.CustomTripTemplate) catResp.CustomTripTransportOptions {
+func buildTransportOptions(tpl *catResp.CustomTripTemplateView) catResp.CustomTripTransportOptions {
 	transport := catResp.CustomTripTransportOptions{Options: []catResp.CustomTripTransportOption{}}
 	seen := map[string]bool{}
 	for _, key := range jsonStringList(tpl.TransportTypes, "options") {
@@ -224,7 +224,7 @@ func buildTransportOptions(tpl *catalog.CustomTripTemplate) catResp.CustomTripTr
 
 // buildHotelLevels maps the template's star levels to nightly prices taken from the agent's active
 // packages for the destination; levels with no seeded hotel row fall back to the static defaults.
-func (s CustomTripCustomerServices) buildHotelLevels(tpl *catalog.CustomTripTemplate, packageIDs []uint) catResp.CustomTripHotelLevels {
+func (s CustomTripCustomerServices) buildHotelLevels(tpl *catResp.CustomTripTemplateView, packageIDs []uint) catResp.CustomTripHotelLevels {
 	prices := map[int]int64{}
 	if len(packageIDs) > 0 {
 		var rows []catalog.PackageHotel
@@ -263,7 +263,7 @@ func (s CustomTripCustomerServices) buildHotelLevels(tpl *catalog.CustomTripTemp
 // buildActivityItems maps the template's activity keys (e.g. ["pilgrimage","city"]) to full
 // activity cards. Only activities belonging to the agent's active packages for the destination are
 // considered; the static builder activity is used when none qualifies.
-func (s CustomTripCustomerServices) buildActivityItems(tpl *catalog.CustomTripTemplate, packageIDs []uint) catResp.CustomTripActivities {
+func (s CustomTripCustomerServices) buildActivityItems(tpl *catResp.CustomTripTemplateView, packageIDs []uint) catResp.CustomTripActivities {
 	keys := jsonStringList(tpl.Activities, "items")
 	out := catResp.CustomTripActivities{Items: make([]catResp.CustomTripActivityItem, 0, len(keys))}
 	for _, key := range keys {
@@ -345,7 +345,7 @@ func (s CustomTripCustomerServices) buildAddOns(packageIDs []uint) []catResp.Cus
 // buildPopularDestinations returns the top 4 destinations from the template agent's active
 // packages for the country (highest display price first), falling back to static teaser cards
 // only when nothing qualifies.
-func (s CustomTripCustomerServices) buildPopularDestinations(tpl *catalog.CustomTripTemplate, destinationCountryID uint) []catResp.CustomTripPopularDestination {
+func (s CustomTripCustomerServices) buildPopularDestinations(tpl *catResp.CustomTripTemplateView, destinationCountryID uint) []catResp.CustomTripPopularDestination {
 	out := []catResp.CustomTripPopularDestination{}
 	if global.GVA_DB != nil && tpl.AgentID != 0 && destinationCountryID != 0 {
 		var countryName string

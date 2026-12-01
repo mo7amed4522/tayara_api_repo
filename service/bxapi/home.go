@@ -10,6 +10,7 @@ import (
 	bxapiReq "github.com/mo7amed4522/tayara_api/model/bxapi/request"
 	"github.com/mo7amed4522/tayara_api/model/bxapi/response"
 	"github.com/mo7amed4522/tayara_api/model/catalog"
+	catalogResp "github.com/mo7amed4522/tayara_api/model/catalog/response"
 	"github.com/mo7amed4522/tayara_api/model/dxapi"
 	"github.com/mo7amed4522/tayara_api/model/engage"
 	"github.com/mo7amed4522/tayara_api/utils"
@@ -441,9 +442,12 @@ func (s *HomeServices) listTopRatedAgentsUncached(page, pageSize int) (*utils.Pa
 			Status: r.Status,
 		}
 		out = append(out, response.CustomerAgentCard{
-			DxAgentProfile: agent,
-			AverageRating:  r.AvgRating,
-			ReviewCount:    r.ReviewCount,
+			ID:            agent.ID,
+			CompanyName:   agent.CompanyName,
+			HeaderImg:     agent.HeaderImg,
+			Country:       agent.Country,
+			AverageRating: r.AvgRating,
+			ReviewCount:   r.ReviewCount,
 		})
 	}
 	paginateResult.Data = out
@@ -491,7 +495,7 @@ func (s *HomeServices) RecommendedForYou(userID uint, limit int) ([]response.Cus
 		for _, pkg := range packages {
 			info := agentInfo[pkg.AgentID]
 			items = append(items, response.CustomerRecommendedResult{
-				Package: pkg, AgentName: info.Name, AgentLogo: info.Logo,
+				PackageView: catalogResp.PackageViewFrom(pkg), AgentName: info.Name, AgentLogo: info.Logo,
 				Rating: ratings[pkg.ID], ReviewCount: counts[pkg.ID],
 			})
 		}
@@ -503,7 +507,7 @@ func (s *HomeServices) RecommendedForYou(userID uint, limit int) ([]response.Cus
 
 	packageIDs := make([]uint, 0, len(pool))
 	for _, item := range pool {
-		packageIDs = append(packageIDs, item.Package.ID)
+		packageIDs = append(packageIDs, item.PackageView.ID)
 	}
 	var wishlistedIDs []uint
 	if len(packageIDs) > 0 {
@@ -815,7 +819,7 @@ func (s *HomeServices) buildDealResults(packages []catalog.Package) ([]response.
 	for _, p := range packages {
 		info, _ := agentInfo[p.AgentID]
 		out = append(out, response.CustomerDealResult{
-			Package:         p,
+			PackageView:     catalogResp.PackageViewFrom(p),
 			AgentName:       info.Name,
 			AgentLogo:       info.Logo,
 			DiscountPercent: p.DiscountPercent,

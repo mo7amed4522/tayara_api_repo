@@ -2,6 +2,7 @@ package dxapi
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/mo7amed4522/tayara_api/constants"
@@ -9,7 +10,10 @@ import (
 	"github.com/mo7amed4522/tayara_api/model/dxapi"
 	dxapiReq "github.com/mo7amed4522/tayara_api/model/dxapi/request"
 	dxapiResp "github.com/mo7amed4522/tayara_api/model/dxapi/response"
+	"github.com/mo7amed4522/tayara_api/model/engage"
+	systemService "github.com/mo7amed4522/tayara_api/service/system"
 	"github.com/mo7amed4522/tayara_api/utils"
+	"gorm.io/gorm"
 )
 
 type AgentServices struct{}
@@ -22,6 +26,9 @@ func (a agentLoginAdapter) GetUsername() string { return a.agent.GetAgentname() 
 func (a agentLoginAdapter) GetNickname() string { return a.agent.CompanyName }
 func (a agentLoginAdapter) GetUserId() uint     { return a.agent.ID }
 func (a agentLoginAdapter) GetUserInfo() any    { return a.agent }
+func (a agentLoginAdapter) GetSessionEpoch() uint {
+	return a.agent.SessionEpoch
+}
 
 // Register creates a pending-approval agent account (public).
 func (s *AgentServices) Register(req dxapiReq.AgentRegisterReq) (*dxapi.DxAgentProfile, error) {
@@ -59,6 +66,11 @@ func (s *AgentServices) Login(req dxapiReq.AgentLoginReq) (*dxapiResp.AgentLogin
 	}
 	var agent dxapi.DxAgentProfile
 	if err := global.GVA_DB.Where("business_email = ?", req.BusinessEmail).First(&agent).Error; err != nil {
+		// PH1-11: the email is unknown (or the lookup failed). Burn one real bcrypt comparison
+		// so the miss costs the same as an existing agent with a wrong password — otherwise
+		// the response time is an email-enumeration oracle. Applies to every error, not just
+		// not-found, so a db error cannot become the fast path.
+		utils.BurnPasswordCheck(req.Password)
 		return nil, errors.New("invalid email or password")
 	}
 	if !utils.BcryptCheck(req.Password, agent.Password) {
@@ -83,8 +95,9 @@ func (s *AgentServices) Login(req dxapiReq.AgentLoginReq) (*dxapiResp.AgentLogin
 	}, nil
 }
 
-// GetProfile returns an agent's own profile by id.
-func (s *AgentServices) GetProfile(agentID uint) (*dxapi.DxAgentProfile, error) {
+// GetProfile returns an agent's own profile by id, projected for the vendor's own eyes: their
+// commercial terms and contact data are theirs, the reviewer's identity and plan are not.
+func (s *AgentServices) GetProfile(agentID uint) (*dxapiResp.AgentOwnProfile, error) {
 	if global.GVA_DB == nil {
 		return nil, errors.New("db not init")
 	}
@@ -92,23 +105,76 @@ func (s *AgentServices) GetProfile(agentID uint) (*dxapi.DxAgentProfile, error) 
 	if err := global.GVA_DB.First(&agent, agentID).Error; err != nil {
 		return nil, errors.New("agent not found")
 	}
-	return &agent, nil
+	rating, count := s.publicRating(agentID)
+	view := dxapiResp.AgentOwnProfileFrom(agent, rating, count)
+	return &view, nil
+}
+
+// publicRating is the aggregate rating the public profile shows; an agent may see its own.
+// A failed aggregate degrades to zero rather than failing the whole profile read.
+func (s *AgentServices) publicRating(agentID uint) (float64, int) {
+	var avg *float64
+	var count int64
+	if global.GVA_DB == nil {
+		return 0, 0
+	}
+	if err := global.GVA_DB.Model(&engage.Review{}).
+		Where("agent_id = ? AND review_status = ?", agentID, constants.ReviewStatusActive).
+		Select("AVG(rating) as avg, COUNT(*) as cnt").
+		Row().Scan(&avg, &count); err != nil || avg == nil {
+		return 0, int(count)
+	}
+	return float64(int(*avg*100+0.5)) / 100, int(count)
 }
 
 // ChangePassword updates the agent's own password after verifying the old one.
-func (s *AgentServices) ChangePassword(agentID uint, req dxapiReq.ChangeAgentPasswordReq) error {
+//
+// PH1-13: the write and the session revocation share one transaction, so an agent can never be
+// left with a rotated password and a session minted before it. The old password is checked
+// first, outside the transaction, so a failed attempt revokes nothing (no DoS primitive).
+func (s *AgentServices) ChangePassword(agentID uint, req dxapiReq.ChangeAgentPasswordReq, requestIP, requestID string) error {
+	recordFailure := func(reason string, id uint) {
+		systemService.AccountAuditServiceApp.RecordPasswordChange(
+			systemService.AccountAuditActionAgentPasswordChange, systemService.AccountAuditTargetAgent,
+			id, systemService.AccountAuditOutcomeFailure, reason, requestIP, requestID)
+	}
 	if global.GVA_DB == nil {
+		recordFailure(systemService.AccountAuditReasonDBError, agentID)
 		return errors.New("db not init")
 	}
 	var agent dxapi.DxAgentProfile
 	if err := global.GVA_DB.First(&agent, agentID).Error; err != nil {
+		recordFailure(systemService.AccountAuditReasonDBError, agentID)
 		return errors.New("agent not found")
 	}
 	if !utils.BcryptCheck(req.OldPassword, agent.Password) {
+		recordFailure(systemService.AccountAuditReasonInvalidOldPassword, agent.ID)
 		return errors.New("old password is incorrect")
 	}
-	return global.GVA_DB.Model(&dxapi.DxAgentProfile{}).Where("id = ?", agentID).
-		Update("password", utils.BcryptHash(req.NewPassword)).Error
+	revokeFailed := false
+	err := global.GVA_DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&dxapi.DxAgentProfile{}).Where("id = ?", agent.ID).
+			Update("password", utils.BcryptHash(req.NewPassword)).Error; err != nil {
+			return err
+		}
+		if err := (&systemService.JwtService{}).RevokeSessions(tx, utils.PrincipalAgent, agent.ID); err != nil {
+			revokeFailed = true
+			return fmt.Errorf("password change could not revoke existing sessions: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		reason := systemService.AccountAuditReasonDBError
+		if revokeFailed {
+			reason = systemService.AccountAuditReasonRevokeFailed
+		}
+		recordFailure(reason, agent.ID)
+		return err
+	}
+	systemService.AccountAuditServiceApp.RecordPasswordChange(
+		systemService.AccountAuditActionAgentPasswordChange, systemService.AccountAuditTargetAgent,
+		agent.ID, systemService.AccountAuditOutcomeSuccess, "", requestIP, requestID)
+	return nil
 }
 
 // --- admin actions ---
@@ -236,5 +302,6 @@ func (s *AgentServices) GetAdminDetail(agentID uint) (*dxapiResp.AgentDetail, er
 	var notes []dxapi.AgentNote
 	_ = global.GVA_DB.Where("agent_id = ?", agentID).Order("created_at desc").Find(&documents).Error
 	_ = global.GVA_DB.Where("agent_id = ?", agentID).Order("created_at desc").Find(&notes).Error
-	return &dxapiResp.AgentDetail{DxAgentProfile: agent, Documents: documents, Notes: notes}, nil
+	// Admin view: every column the reviewer needs, password never declared.
+	return &dxapiResp.AgentDetail{AgentAdminView: dxapiResp.AgentAdminViewFrom(agent), Documents: documents, Notes: notes}, nil
 }

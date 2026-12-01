@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/mo7amed4522/tayara_api/global"
@@ -51,7 +52,13 @@ func (sysAdminProfileServices *SysAdminProfileServices) RequestForgotPassword(re
 	return nil
 }
 
-// ResetPassword validates a one-time reset token and sets the new password on the subject account.
+// ResetPassword validates a one-time reset token and sets the new password on the subject
+// account, then revokes EVERY session of that account (PH1-9).
+//
+// Order matters: verify the token, resolve the subject, write the password, revoke, mark the
+// token used. The password write and the revocation share one transaction, so a failure to
+// revoke rolls the password change back and the caller gets an error — a reset never reports
+// success while a stolen token is still live.
 func (s *SysAdminProfileServices) ResetPassword(req systemReq.SysResetPasswordReq) error {
 	if global.GVA_DB == nil {
 		return errors.New("db not init")
@@ -60,10 +67,20 @@ func (s *SysAdminProfileServices) ResetPassword(req systemReq.SysResetPasswordRe
 	if err != nil {
 		return err
 	}
+	// Resolve the subject once, by id: the password update and the revocation must name the
+	// same row. A missing account answers like a bad token (no account enumeration).
+	var admin system.SysAdminProfile
+	if err := global.GVA_DB.Select("id").Where("email = ?", reset.Email).First(&admin).Error; err != nil {
+		return errors.New("invalid or expired reset token")
+	}
 	return global.GVA_DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&system.SysAdminProfile{}).Where("email = ?", reset.Email).
+		if err := tx.Model(&system.SysAdminProfile{}).Where("id = ?", admin.ID).
 			Update("password", utils.BcryptHash(req.NewPassword)).Error; err != nil {
 			return err
+		}
+		// PH1-9: evict every token minted before now, not just the caller's.
+		if err := jwtService.RevokeSessions(tx, utils.PrincipalSystemAdmin, admin.ID); err != nil {
+			return fmt.Errorf("password reset could not revoke existing sessions: %w", err)
 		}
 		return tx.Model(&system.PasswordReset{}).Where("id = ?", reset.ID).Update("used", true).Error
 	})

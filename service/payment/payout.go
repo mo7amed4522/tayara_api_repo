@@ -145,10 +145,10 @@ func (p *PaymentServices) payoutDetail(bookingID uint) (*paymentResp.PayoutDetai
 	}
 	tx, err := p.paymentByBooking(bookingID)
 	if err != nil {
-		return &paymentResp.PayoutDetail{Payout: payout}, nil
+		return &paymentResp.PayoutDetail{PayoutView: paymentResp.PayoutViewFrom(payout)}, nil
 	}
 	return &paymentResp.PayoutDetail{
-		Payout: payout, TransactionAmount: tx.Amount, FeeAmount: tx.FeeAmount,
+		PayoutView: paymentResp.PayoutViewFrom(payout), TransactionAmount: tx.Amount, FeeAmount: tx.FeeAmount,
 		CommissionAmount: tx.CommissionAmount, Currency: tx.Currency, PaidAt: payout.PaidAt,
 	}, nil
 }

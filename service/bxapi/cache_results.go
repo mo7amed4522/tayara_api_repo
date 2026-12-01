@@ -36,6 +36,6 @@ func applyWishlistFlags(pool []response.CustomerRecommendedResult, packageIDs []
 		wishlisted[id] = struct{}{}
 	}
 	for i := range pool {
-		_, pool[i].Wishlisted = wishlisted[pool[i].Package.ID]
+		_, pool[i].Wishlisted = wishlisted[pool[i].PackageView.ID]
 	}
 }

@@ -176,7 +176,7 @@ func (UserApi) ChangePassword(c *gin.Context) {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
-	if err := bxapiSvc.UserServices.ChangePassword(userID, req); err != nil {
+	if err := bxapiSvc.UserServices.ChangePassword(userID, req, c.ClientIP(), c.GetHeader("X-Request-ID")); err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}

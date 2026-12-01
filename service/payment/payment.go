@@ -318,7 +318,7 @@ func (p *PaymentServices) paymentDetail(bookingID, txID uint) (*response.Payment
 	}
 	var refunds []paymentModel.Refund
 	_ = global.GVA_DB.Where("payment_transaction_id = ?", txID).Order("created_at desc").Find(&refunds).Error
-	return &response.PaymentDetail{PaymentTransaction: tx, Refunds: refunds}, nil
+	return &response.PaymentDetail{PaymentTransactionView: response.PaymentTransactionViewFrom(tx), Refunds: refunds}, nil
 }
 
 // ledger records an event to the Mongo payment event log and bumps the current state. It is the

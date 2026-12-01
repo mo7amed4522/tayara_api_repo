@@ -97,7 +97,8 @@ func (j *JWT) CreateClaims(baseClaims request.BaseClaims) request.CustomClaims {
 		BaseClaims: baseClaims,
 		BufferTime: int64(bf / time.Second), // The buffer period is 1 day. During this period, a new token will be obtained to refresh the token. At this time, a user will have two valid tokens, but the front end will only keep one and the other will be lost.
 		RegisteredClaims: jwt.RegisteredClaims{
-			Audience:  jwt.ClaimStrings{j.audience()},             // Audience (per-domain, validated on parse)
+			Audience:  jwt.ClaimStrings{j.audience()},            // Audience (per-domain, validated on parse)
+			IssuedAt:  jwt.NewNumericDate(time.Now()),            // iat: informational; PH1-9 enforces the session epoch claim
 			NotBefore: jwt.NewNumericDate(time.Now().Add(-1000)), // Signature effective time
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(ep)),    // Expiration time 7 days   configuration file
 			Issuer:    global.GVA_CONFIG.JWT.Issuer,              // Signature issuer

@@ -14,6 +14,7 @@ type TravelerReq struct {
 	PassportExpiry string `json:"passportExpiry"` // layout 2006-01-02
 	AdultOrChild   string `json:"adultOrChild"`
 	Email          string `json:"email"`
+	Phone          string `json:"phone"` // traveler contact; masked for vendors (PH1-8)
 }
 
 // CreateBookingReq user creates a package or custom-trip booking.

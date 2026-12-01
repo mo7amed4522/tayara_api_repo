@@ -34,7 +34,8 @@ func (s FaqServices) List(customerID uint) ([]supportResp.FaqView, error) {
 
 // view builds a FAQ view: tallies count only the latest vote per user.
 func (s FaqServices) view(f supportModel.Faq, customerID uint) supportResp.FaqView {
-	v := supportResp.FaqView{Faq: f, Tally: map[string]int{}}
+	v := supportResp.FaqViewFrom(f)
+	v.Tally = map[string]int{}
 	var votes []supportModel.FaqVote
 	if err := global.GVA_DB.Where("faq_id = ?", f.ID).Order("id asc").Find(&votes).Error; err != nil {
 		return v

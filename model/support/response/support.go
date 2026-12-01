@@ -3,6 +3,7 @@ package response
 import (
 	"time"
 
+	"github.com/mo7amed4522/tayara_api/model/common"
 	supportModel "github.com/mo7amed4522/tayara_api/model/support"
 )
 
@@ -60,11 +61,32 @@ type PresenceView struct {
 	LastSeenAt *time.Time `json:"lastSeenAt"`
 }
 
-// FaqView is a FAQ entry with tallies and the caller's current vote.
+// FaqView is a FAQ entry with tallies and the caller's current vote. The FAQ fields are an
+// explicit projection of support.Faq, not the persistence row.
 type FaqView struct {
-	supportModel.Faq
+	ID         uint           `json:"id"`
+	Code       string         `json:"code"`
+	Question   string         `json:"question"`
+	QuestionAr string         `json:"questionAr"`
+	Answer     string         `json:"answer"`
+	AnswerAr   string         `json:"answerAr"`
+	Options    common.JSONMap `json:"options"`
+	IsActive   bool           `json:"isActive"`
+	SortOrder  int            `json:"sortOrder"`
+	CreatedAt  time.Time      `json:"CreatedAt"`
+	UpdatedAt  time.Time      `json:"UpdatedAt"`
+
 	Tally  map[string]int `json:"tally"`
 	MyVote string         `json:"myVote,omitempty"`
+}
+
+// FaqViewFrom projects a FAQ row into the response contract.
+func FaqViewFrom(f supportModel.Faq) FaqView {
+	return FaqView{
+		ID: f.ID, Code: f.Code, Question: f.Question, QuestionAr: f.QuestionAr,
+		Answer: f.Answer, AnswerAr: f.AnswerAr, Options: f.Options, IsActive: f.IsActive,
+		SortOrder: f.SortOrder, CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt,
+	}
 }
 
 // ReviewView aliases the append-only review row.
