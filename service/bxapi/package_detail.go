@@ -6,6 +6,7 @@ import (
 
 	"github.com/mo7amed4522/tayara_api/global"
 	"github.com/mo7amed4522/tayara_api/model/catalog"
+	catalogResp "github.com/mo7amed4522/tayara_api/model/catalog/response"
 	"github.com/mo7amed4522/tayara_api/model/catalog/response"
 	"github.com/mo7amed4522/tayara_api/model/engage"
 	"github.com/mo7amed4522/tayara_api/utils"
@@ -137,7 +138,7 @@ func (s *PackageDetailServices) buildDetail(scoped *gorm.DB, id uint) (*response
 		return nil, err
 	}
 	return &response.PackageDetail{
-		Package:              pkg,
+		PackageView:          catalogResp.PackageViewFrom(pkg),
 		Hotels:               hotels,
 		Activities:           activities,
 		Addons:               addons,

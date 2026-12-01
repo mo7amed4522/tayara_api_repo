@@ -1457,6 +1457,34 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/booking/admin/detail": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Booking"
+                ],
+                "summary": "Admin gets any booking with full traveler data",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "booking id",
+                        "name": "id",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/booking/admin/disputes": {
             "get": {
                 "produces": [
@@ -9255,6 +9283,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "passportNumber": {
+                    "type": "string"
+                },
+                "phone": {
+                    "description": "traveler contact; masked for vendors (PH1-8)",
                     "type": "string"
                 }
             }

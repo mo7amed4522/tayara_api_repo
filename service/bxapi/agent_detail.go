@@ -12,6 +12,7 @@ import (
 	bxapiReq "github.com/mo7amed4522/tayara_api/model/bxapi/request"
 	bxapiResp "github.com/mo7amed4522/tayara_api/model/bxapi/response"
 	"github.com/mo7amed4522/tayara_api/model/catalog"
+	catalogResp "github.com/mo7amed4522/tayara_api/model/catalog/response"
 	"github.com/mo7amed4522/tayara_api/model/dxapi"
 	"github.com/mo7amed4522/tayara_api/model/engage"
 	"github.com/mo7amed4522/tayara_api/utils"
@@ -119,13 +120,19 @@ func (s *AgentDetailServices) customerAgentDetailUncached(req bxapiReq.CustomerA
 // ---------------------------------------------------------------------------
 
 func (s *AgentDetailServices) buildAgentProfile(agent dxapi.DxAgentProfile, avgRating float64, reviewCount int) bxapiResp.CustomerAgentProfile {
-	statusLabel := agentStatusLabel(agent.Status)
+	// Public projection only: commercial terms, reviewer identity/notes and vendor contact
+	// data have no field in this struct, so no future edit can leak them.
 	return bxapiResp.CustomerAgentProfile{
-		DxAgentProfile: agent,
-		AverageRating:  avgRating,
-		ReviewCount:    reviewCount,
-		TrustedCount:   agent.TrustedTravelersCount,
-		StatusLabel:    statusLabel,
+		AgentID:           agent.ID,
+		DisplayName:       agent.CompanyName,
+		ProfilePhotoURL:   agent.HeaderImg,
+		City:              agent.City,
+		Country:           agent.Country,
+		Languages:         []string{},
+		Specializations:   []string{},
+		Rating:            avgRating,
+		ReviewCount:       reviewCount,
+		YearsOfExperience: 0,
 	}
 }
 
@@ -146,7 +153,7 @@ func (s *AgentDetailServices) buildAgentPackageCards(packages []catalog.Package)
 			departureDate = p.NextDepartureDate.Format("Jan 02, 2006")
 		}
 		out = append(out, bxapiResp.CustomerAgentPackageCard{
-			Package:         p,
+			PackageView:     catalogResp.PackageViewFrom(p),
 			AgentName:       agentName,
 			AgentLogo:       agentLogo,
 			SalePrice:       salePrice,

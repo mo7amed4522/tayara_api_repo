@@ -163,7 +163,7 @@ func (a AdServices) ListAds(req engageReq.AdCreativePageReq) ([]engageResp.AdDet
 		if ad.Impressions > 0 {
 			ctr = float64(ad.Clicks) / float64(ad.Impressions) * 100
 		}
-		out = append(out, engageResp.AdDetail{AdCreative: ad, CTR: ctr})
+		out = append(out, engageResp.AdDetail{AdCreativeView: engageResp.AdCreativeViewFrom(ad), CTR: ctr})
 	}
 	return out, pr.Total, pr.TotalPage, nil
 }

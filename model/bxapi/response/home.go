@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/mo7amed4522/tayara_api/model/catalog"
-	"github.com/mo7amed4522/tayara_api/model/dxapi"
+	catalogResp "github.com/mo7amed4522/tayara_api/model/catalog/response"
 )
 
 // CustomerSearchResult the unified response returned by the public search endpoint.
@@ -94,7 +94,7 @@ type CustomerDestinationCard struct {
 
 // CustomerDealResult a deal card for the home deals list.
 type CustomerDealResult struct {
-	catalog.Package
+	catalogResp.PackageView
 	AgentName       string `json:"agentName"`
 	AgentLogo       string `json:"agentLogo"`
 	DiscountPercent int64  `json:"discountPercent"` // basis points
@@ -107,16 +107,20 @@ type CustomerDealsResult struct {
 	TotalPage int64                `json:"totalPage"`
 }
 
-// CustomerAgentCard a top-rated agency card for the home agents list.
+// CustomerAgentCard a top-rated agency card for the home agents list. Public route: only the
+// display fields are declared, never the agent's commercial terms or contact data.
 type CustomerAgentCard struct {
-	dxapi.DxAgentProfile
+	ID            uint    `json:"id"`
+	CompanyName   string  `json:"companyName"`
+	HeaderImg     string  `json:"headerImg"`
+	Country       string  `json:"country"`
 	AverageRating float64 `json:"averageRating"` // 0–5
 	ReviewCount   int     `json:"reviewCount"`
 }
 
 // CustomerRecommendedResult a recommended package for an authenticated user.
 type CustomerRecommendedResult struct {
-	catalog.Package
+	catalogResp.PackageView
 	AgentName   string  `json:"agentName"`
 	AgentLogo   string  `json:"agentLogo"`
 	Rating      float64 `json:"rating"`
@@ -148,8 +152,10 @@ type ActiveHomeAdsResult struct {
 
 // CustomerWishlistEntry a package currently wishlisted by the user.
 type CustomerWishlistEntry struct {
-	catalog.Package
+	catalogResp.PackageView
 	AgentName    string    `json:"agentName"`
 	AgentLogo    string    `json:"agentLogo"`
 	WishlistedAt time.Time `json:"wishlistedAt"`
 }
+
+var _ = catalog.Package{} // the projection lives in catalog/response; keep the import honest

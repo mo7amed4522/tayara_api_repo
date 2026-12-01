@@ -44,6 +44,7 @@ func (r BookingRouter) InitBookingRouter(publicGroup, customerGroup, manageGroup
 	}
 	{
 		system.GET("", bookingApi.ListAllBookings)
+		system.GET("detail", bookingApi.GetAdminBooking)
 		system.POST("force-cancel", bookingApi.ForceCancel)
 		system.POST("kyc", docApi.AdminReviewKYC)
 		system.GET("disputes", disputeApi.List)

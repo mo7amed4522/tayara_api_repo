@@ -9,6 +9,7 @@ import (
 	"github.com/mo7amed4522/tayara_api/model/dxapi"
 	dxapiReq "github.com/mo7amed4522/tayara_api/model/dxapi/request"
 	dxapiResp "github.com/mo7amed4522/tayara_api/model/dxapi/response"
+	"github.com/mo7amed4522/tayara_api/model/engage"
 	"github.com/mo7amed4522/tayara_api/utils"
 )
 
@@ -83,8 +84,9 @@ func (s *AgentServices) Login(req dxapiReq.AgentLoginReq) (*dxapiResp.AgentLogin
 	}, nil
 }
 
-// GetProfile returns an agent's own profile by id.
-func (s *AgentServices) GetProfile(agentID uint) (*dxapi.DxAgentProfile, error) {
+// GetProfile returns an agent's own profile by id, projected for the vendor's own eyes: their
+// commercial terms and contact data are theirs, the reviewer's identity and plan are not.
+func (s *AgentServices) GetProfile(agentID uint) (*dxapiResp.AgentOwnProfile, error) {
 	if global.GVA_DB == nil {
 		return nil, errors.New("db not init")
 	}
@@ -92,7 +94,26 @@ func (s *AgentServices) GetProfile(agentID uint) (*dxapi.DxAgentProfile, error) 
 	if err := global.GVA_DB.First(&agent, agentID).Error; err != nil {
 		return nil, errors.New("agent not found")
 	}
-	return &agent, nil
+	rating, count := s.publicRating(agentID)
+	view := dxapiResp.AgentOwnProfileFrom(agent, rating, count)
+	return &view, nil
+}
+
+// publicRating is the aggregate rating the public profile shows; an agent may see its own.
+// A failed aggregate degrades to zero rather than failing the whole profile read.
+func (s *AgentServices) publicRating(agentID uint) (float64, int) {
+	var avg *float64
+	var count int64
+	if global.GVA_DB == nil {
+		return 0, 0
+	}
+	if err := global.GVA_DB.Model(&engage.Review{}).
+		Where("agent_id = ? AND review_status = ?", agentID, constants.ReviewStatusActive).
+		Select("AVG(rating) as avg, COUNT(*) as cnt").
+		Row().Scan(&avg, &count); err != nil || avg == nil {
+		return 0, int(count)
+	}
+	return float64(int(*avg*100+0.5)) / 100, int(count)
 }
 
 // ChangePassword updates the agent's own password after verifying the old one.
@@ -236,5 +257,6 @@ func (s *AgentServices) GetAdminDetail(agentID uint) (*dxapiResp.AgentDetail, er
 	var notes []dxapi.AgentNote
 	_ = global.GVA_DB.Where("agent_id = ?", agentID).Order("created_at desc").Find(&documents).Error
 	_ = global.GVA_DB.Where("agent_id = ?", agentID).Order("created_at desc").Find(&notes).Error
-	return &dxapiResp.AgentDetail{DxAgentProfile: agent, Documents: documents, Notes: notes}, nil
+	// Admin view: every column the reviewer needs, password never declared.
+	return &dxapiResp.AgentDetail{AgentAdminView: dxapiResp.AgentAdminViewFrom(agent), Documents: documents, Notes: notes}, nil
 }

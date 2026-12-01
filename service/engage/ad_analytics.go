@@ -63,7 +63,7 @@ func (a AdServices) AdGroupedAnalytics(from, to *time.Time) (*engageResp.AdAnaly
 		if ads[i].Impressions > 0 {
 			ctr = float64(ads[i].Clicks) / float64(ads[i].Impressions) * 100
 		}
-		out.TopAds = append(out.TopAds, engageResp.AdDetail{AdCreative: ads[i], CTR: ctr})
+		out.TopAds = append(out.TopAds, engageResp.AdDetail{AdCreativeView: engageResp.AdCreativeViewFrom(ads[i]), CTR: ctr})
 	}
 	return out, nil
 }

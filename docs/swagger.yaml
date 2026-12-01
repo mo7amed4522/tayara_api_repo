@@ -1224,6 +1224,9 @@ definitions:
         type: string
       passportNumber:
         type: string
+      phone:
+        description: traveler contact; masked for vendors (PH1-8)
+        type: string
     type: object
   request.UpdateRecommendationReq:
     properties:
@@ -2285,6 +2288,24 @@ paths:
           schema:
             $ref: '#/definitions/response.Response'
       summary: Admin lists all bookings
+      tags:
+      - Booking
+  /api/v1/booking/admin/detail:
+    get:
+      parameters:
+      - description: booking id
+        in: query
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Admin gets any booking with full traveler data
       tags:
       - Booking
   /api/v1/booking/admin/disputes:

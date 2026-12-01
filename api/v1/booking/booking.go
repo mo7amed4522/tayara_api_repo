@@ -56,7 +56,31 @@ func (BookingApi) GetOwnBooking(c *gin.Context) {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
+	// The service derives masked vs full from the principal's scope; the handler never masks.
 	detail, err := bookingService.BookingServices.GetOwnBooking(userID, idReq.Uint())
+	if err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithData(detail, c)
+}
+
+// GetAdminBooking
+//	@Tags		Booking
+//	@Summary	Admin gets any booking with full traveler data
+//	@Produce	application/json
+//	@Param		id	query		int	true	"booking id"
+//	@Success	200	{object}	response.Response
+//	@Router		/api/v1/booking/admin/detail [get]
+func (BookingApi) GetAdminBooking(c *gin.Context) {
+	var idReq commonReq.GetById
+	if err := c.ShouldBindQuery(&idReq); err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	// ScopeForAll is explicit: this route is gated for an admin role, and an admin reviews
+	// every booking. The masked-vs-full decision is the service's, not the handler's.
+	detail, err := bookingService.BookingServices.GetBooking(idReq.Uint())
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
