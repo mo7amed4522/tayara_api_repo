@@ -5,9 +5,17 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+
+	"github.com/mo7amed4522/tayara_api/global"
 	"github.com/mo7amed4522/tayara_api/model/common/response"
 	"github.com/mo7amed4522/tayara_api/utils"
 )
+
+// sessionRevokedMessage is the exact text a client sees when its token survives a password
+// reset. It is deliberately actionable: the credentials were changed, so the client must log
+// in here — it must not look like a malformed token or a server bug.
+const sessionRevokedMessage = "session expired, please log in again"
 
 // domainJWTAuth handles JWT authentication for domain-specific token headers.
 // For SystemTokenHeader (S-token) it also checks the token blacklist so that
@@ -100,6 +108,17 @@ func domainJWTAuth(headerName, claimsKey, userIDKey string, principalType utils.
 			// Generic message: never reveal whether the signature, audience,
 			// issuer or algorithm check failed (no oracle).
 			response.NoAuth("Not logged in or illegal access", c)
+			c.Abort()
+			return
+		}
+		// PH1-9: a password reset increments the account's session epoch; any token minted
+		// under an older epoch is dead, on every domain and every device. Checked for every
+		// domainJWTAuth call, so there is no route where a stale session still works.
+		if revoked, rerr := jwtService.SessionRejected(principalType, claims.BaseClaims.ID, claims.SessionEpoch); rerr != nil || revoked {
+			if rerr != nil && global.GVA_LOG != nil {
+				global.GVA_LOG.Error("session revocation check failed", zap.Error(rerr))
+			}
+			response.NoAuth(sessionRevokedMessage, c)
 			c.Abort()
 			return
 		}

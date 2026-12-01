@@ -11,6 +11,7 @@ import (
 	"github.com/mo7amed4522/tayara_api/model/system"
 	"github.com/mo7amed4522/tayara_api/service"
 	"github.com/mo7amed4522/tayara_api/utils"
+	"go.uber.org/zap"
 
 	"github.com/gin-gonic/gin"
 )
@@ -43,6 +44,20 @@ func JWTAuth() gin.HandlerFunc {
 				return
 			}
 			response.NoAuth(err.Error(), c)
+			utils.ClearToken(c)
+			c.Abort()
+			return
+		}
+
+		// PH1-9: a password reset increments the account's session epoch; a token minted
+		// under an older epoch is dead. Checked BEFORE the refresh block below, so a revoked
+		// token can never trade itself in for a fresh one — the refresh copies the original
+		// epoch claim forward, so even a refreshed token stays revoked.
+		if revoked, rerr := jwtService.SessionRejected(utils.PrincipalSystemAdmin, claims.BaseClaims.ID, claims.SessionEpoch); rerr != nil || revoked {
+			if rerr != nil && global.GVA_LOG != nil {
+				global.GVA_LOG.Error("session revocation check failed", zap.Error(rerr))
+			}
+			response.NoAuth(sessionRevokedMessage, c)
 			utils.ClearToken(c)
 			c.Abort()
 			return

@@ -8,6 +8,7 @@ import (
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/mo7amed4522/tayara_api/global"
 	"github.com/mo7amed4522/tayara_api/utils"
+	"go.uber.org/zap"
 
 	"github.com/gin-gonic/gin"
 	"github.com/mo7amed4522/tayara_api/model/common/response"
@@ -34,6 +35,18 @@ func BxJWTAuth() gin.HandlerFunc {
 				return
 			}
 			response.NoAuth(err.Error(), c)
+			utils.ClearToken(c)
+			c.Abort()
+			return
+		}
+
+		// PH1-9: reject a customer session minted under a stale session epoch, before the
+		// refresh block so a revoked token cannot be traded for a fresh one.
+		if revoked, rerr := jwtService.SessionRejected(utils.PrincipalCustomer, claims.BaseClaims.ID, claims.SessionEpoch); rerr != nil || revoked {
+			if rerr != nil && global.GVA_LOG != nil {
+				global.GVA_LOG.Error("session revocation check failed", zap.Error(rerr))
+			}
+			response.NoAuth(sessionRevokedMessage, c)
 			utils.ClearToken(c)
 			c.Abort()
 			return

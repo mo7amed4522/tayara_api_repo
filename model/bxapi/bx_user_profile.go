@@ -34,6 +34,10 @@ type BxsUserProfile struct {
 	LastLoginAt      *time.Time `json:"lastLoginAt" form:"lastLoginAt" gorm:"comment:Last login at"`
 	FirebaseUID      string     `json:"firebaseUid" gorm:"size:128;index;comment:Firebase auth UID"`                                // Firebase UID
 	AuthProvider     string     `json:"authProvider" gorm:"size:32;index;comment:Auth provider: email,google,apple,facebook,phone"` // Auth provider
+	// SessionEpoch counts session revocations (PH1-9); a token minted under an older epoch is
+	// rejected by every guard. PasswordChangedAt records when (audit only).
+	SessionEpoch      uint       `json:"-" gorm:"default:0;comment:Incremented on every session revocation"`
+	PasswordChangedAt *time.Time `json:"-" gorm:"comment:Last session revocation"`
 	global.GVA_MODEL
 }
 
@@ -55,4 +59,9 @@ func (s *BxsUserProfile) GetUserId() uint {
 
 func (s *BxsUserProfile) GetUserInfo() any {
 	return *s
+}
+
+// GetSessionEpoch reports the epoch the next token for this account must carry.
+func (s *BxsUserProfile) GetSessionEpoch() uint {
+	return s.SessionEpoch
 }

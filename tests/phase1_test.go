@@ -1,6 +1,8 @@
 package tests
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,18 +19,26 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/mo7amed4522/tayara_api/config"
+	"github.com/mo7amed4522/tayara_api/constants"
 	"github.com/mo7amed4522/tayara_api/global"
+	"github.com/mo7amed4522/tayara_api/middleware"
 	bookingModel "github.com/mo7amed4522/tayara_api/model/booking"
+	bxapiModel "github.com/mo7amed4522/tayara_api/model/bxapi"
 	dxapiModel "github.com/mo7amed4522/tayara_api/model/dxapi"
 	engageModel "github.com/mo7amed4522/tayara_api/model/engage"
 	paymentModel "github.com/mo7amed4522/tayara_api/model/payment"
 	paymentReq "github.com/mo7amed4522/tayara_api/model/payment/request"
+	systemModel "github.com/mo7amed4522/tayara_api/model/system"
+	systemReq "github.com/mo7amed4522/tayara_api/model/system/request"
 	bookingrouter "github.com/mo7amed4522/tayara_api/router/booking"
 	bxapiRouter "github.com/mo7amed4522/tayara_api/router/bxapi"
 	dxapiRouter "github.com/mo7amed4522/tayara_api/router/dxapi"
 	paymentService "github.com/mo7amed4522/tayara_api/service/payment"
+	systemService "github.com/mo7amed4522/tayara_api/service/system"
 	"github.com/mo7amed4522/tayara_api/utils"
 	"github.com/mo7amed4522/tayara_api/utils/signedurl"
+	"github.com/songzhibin97/gkit/cache/local_cache"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -651,4 +661,314 @@ func Test_T_PH1_8_DTOProjectionAndPIIMasking(t *testing.T) {
 	if v, _ := decode(data)["adminNotes"].(string); v != "" {
 		t.Fatalf("adminNotes leaked to the customer: %q", v)
 	}
+}
+
+// --- PH1-9: a password reset must evict every existing session of the account ---
+
+// ph19AgentLogin adapts an agent row to the system.Login interface the mint path expects.
+type ph19AgentLogin struct{ agent dxapiModel.DxAgentProfile }
+
+func (a ph19AgentLogin) GetUsername() string { return a.agent.CompanyName }
+func (a ph19AgentLogin) GetNickname() string { return a.agent.CompanyName }
+func (a ph19AgentLogin) GetUserId() uint     { return a.agent.ID }
+func (a ph19AgentLogin) GetUserInfo() any    { return a.agent }
+func (a ph19AgentLogin) GetSessionEpoch() uint {
+	return a.agent.SessionEpoch
+}
+
+type ph19Env struct {
+	r        *gin.Engine
+	db       *gorm.DB
+	adminX   systemModel.SysAdminProfile
+	adminY   systemModel.SysAdminProfile
+	agent    dxapiModel.DxAgentProfile
+	customer bxapiModel.BxsUserProfile
+}
+
+// newPH19Env builds an sqlite-backed server with the REAL guards mounted on one protected
+// route per domain, plus the legacy admin guard (the only path with a refresh block).
+func newPH19Env(t *testing.T, adminXPassword string) *ph19Env {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(
+		&systemModel.SysAdminProfile{}, &systemModel.PasswordReset{},
+		&dxapiModel.DxAgentProfile{}, &bxapiModel.BxsUserProfile{},
+	); err != nil {
+		t.Fatalf("migrate identity models: %v", err)
+	}
+	prevDB, prevConfig, prevCache, prevLog := global.GVA_DB, global.GVA_CONFIG, global.BlackCache, global.GVA_LOG
+	global.GVA_DB = db
+	global.BlackCache = local_cache.NewCache()
+	if global.GVA_LOG == nil {
+		global.GVA_LOG = zap.NewNop()
+	}
+	cfg := config.Server{}
+	cfg.System.Env = "local"
+	cfg.JWT.SigningKey = "ph19-admin-signing-key-32-bytes!!"
+	cfg.JWT.AgentSigningKey = "ph19-agent-signing-key-32-bytes!!"
+	cfg.JWT.CustomerSigningKey = "ph19-customer-signing-key-32-char"
+	cfg.JWT.Issuer = "tayara-ph19"
+	cfg.JWT.ExpiresTime = "1h"
+	// Buffer longer than the lifetime: the legacy guard refreshes on every request, which is
+	// how T-PH1-9d reaches the refresh block deterministically.
+	cfg.JWT.BufferTime = "2h"
+	global.GVA_CONFIG = cfg
+	t.Cleanup(func() {
+		global.GVA_DB = prevDB
+		global.GVA_CONFIG = prevConfig
+		global.BlackCache = prevCache
+		global.GVA_LOG = prevLog
+	})
+
+	env := &ph19Env{db: db}
+	env.adminX = systemModel.SysAdminProfile{Username: "x-admin", Email: "x@example.com", Password: utils.BcryptHash(adminXPassword)}
+	if err := db.Create(&env.adminX).Error; err != nil {
+		t.Fatalf("seed admin X: %v", err)
+	}
+	env.adminY = systemModel.SysAdminProfile{Username: "y-admin", Email: "y@example.com", Password: utils.BcryptHash("y-pass")}
+	if err := db.Create(&env.adminY).Error; err != nil {
+		t.Fatalf("seed admin Y: %v", err)
+	}
+	env.agent = dxapiModel.DxAgentProfile{
+		CompanyName: "ph19-agent", BusinessEmail: "agent@example.com", Status: "active",
+		Password: utils.BcryptHash("agent-pass"),
+	}
+	if err := db.Create(&env.agent).Error; err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+	env.customer = bxapiModel.BxsUserProfile{
+		FullName: "Ph Nineteen", Username: "ph19-user", Email: "user@example.com",
+		Password: utils.BcryptHash("user-pass"), Status: "active",
+	}
+	if err := db.Create(&env.customer).Error; err != nil {
+		t.Fatalf("seed customer: %v", err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	env.r = gin.New()
+	ok := func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) }
+	env.r.GET("/admin/ping", middleware.SystemJWTAuth(), ok)
+	env.r.GET("/agent/ping", middleware.ManageJWTAuth(), ok)
+	env.r.GET("/customer/ping", middleware.BxDomainJWTAuth(), ok)
+	env.r.GET("/legacy/admin/ping", middleware.JWTAuth(), ok)
+	return env
+}
+
+// setResetToken inserts a one-time reset row for the subject email and returns the raw token.
+// Hash format mirrors service/system.hashToken (sha256 hex).
+func (e *ph19Env) setResetToken(t *testing.T, email string) string {
+	t.Helper()
+	raw := "ph19-reset-token-" + email
+	sum := sha256.Sum256([]byte(raw))
+	expires := time.Now().Add(30 * time.Minute)
+	if err := e.db.Create(&systemModel.PasswordReset{
+		Email: email, Role: "admin", TokenHash: hex.EncodeToString(sum[:]), ExpiresAt: &expires,
+	}).Error; err != nil {
+		t.Fatalf("seed reset token: %v", err)
+	}
+	return raw
+}
+
+// resetAdmin drives the REAL reset service (the same call the public endpoint makes).
+func (e *ph19Env) resetAdmin(t *testing.T, email, newPassword string) {
+	t.Helper()
+	token := e.setResetToken(t, email)
+	svc := &systemService.SysAdminProfileServices{}
+	if err := svc.ResetPassword(systemReq.SysResetPasswordReq{
+		Token: token, NewPassword: newPassword,
+	}); err != nil {
+		t.Fatalf("reset password: %v", err)
+	}
+}
+
+func (e *ph19Env) call(header, route, token string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, route, nil)
+	req.Header.Set(header, token)
+	e.r.ServeHTTP(w, req)
+	return w
+}
+
+func (e *ph19Env) adminToken(t *testing.T, admin systemModel.SysAdminProfile) string {
+	t.Helper()
+	token, _, err := utils.LoginTokenWithAuthority(&admin, constants.AuthoritySystem)
+	if err != nil {
+		t.Fatalf("mint admin token: %v", err)
+	}
+	return token
+}
+
+// T-PH1-9a: a session that existed before the reset is rejected afterwards.
+func Test_T_PH1_9a_OldSessionRejectedAfterReset(t *testing.T) {
+	env := newPH19Env(t, "old-pass")
+	t1 := env.adminToken(t, env.adminX)
+
+	if w := env.call("S-token", "/admin/ping", t1); w.Code != http.StatusOK {
+		t.Fatalf("pre-reset session: want 200, got %d body=%s", w.Code, w.Body.String())
+	}
+	env.resetAdmin(t, env.adminX.Email, "new-pass")
+
+	w := env.call("S-token", "/admin/ping", t1)
+	t.Logf("A9 old session after reset: %d body=%s", w.Code, strings.TrimSpace(w.Body.String()))
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("old session must be rejected after reset: want 401, got %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "session expired, please log in again") {
+		t.Fatalf("revoked-session message must be user-readable, got %s", w.Body.String())
+	}
+}
+
+// T-PH1-9b: the account can log in with the new password and that session works.
+func Test_T_PH1_9b_NewSessionWorksAfterReset(t *testing.T) {
+	env := newPH19Env(t, "old-pass")
+	env.resetAdmin(t, env.adminX.Email, "new-pass")
+
+	var reloaded systemModel.SysAdminProfile
+	if err := env.db.Where("id = ?", env.adminX.ID).First(&reloaded).Error; err != nil {
+		t.Fatalf("reload admin: %v", err)
+	}
+	if !utils.BcryptCheck("new-pass", reloaded.Password) {
+		t.Fatal("the stored password was not replaced by the reset")
+	}
+	if reloaded.PasswordChangedAt == nil {
+		t.Fatal("the reset did not stamp password_changed_at")
+	}
+	if reloaded.SessionEpoch != env.adminX.SessionEpoch+1 {
+		t.Fatalf("the reset must increment the session epoch: before=%d after=%d",
+			env.adminX.SessionEpoch, reloaded.SessionEpoch)
+	}
+
+	t2 := env.adminToken(t, reloaded)
+	w := env.call("S-token", "/admin/ping", t2)
+	t.Logf("A9 new session after reset: %d body=%s", w.Code, strings.TrimSpace(w.Body.String()))
+	if w.Code != http.StatusOK {
+		t.Fatalf("a session created after the reset must work: want 200, got %d", w.Code)
+	}
+}
+
+// T-PH1-9c: resetting X leaves every other account's sessions alone, on every domain.
+func Test_T_PH1_9c_OtherUsersUnaffected(t *testing.T) {
+	env := newPH19Env(t, "old-pass")
+	t3 := env.adminToken(t, env.adminY)
+	agentToken := func() string {
+		token, _, err := utils.LoginAgentToken(ph19AgentLogin{agent: env.agent})
+		if err != nil {
+			t.Fatalf("mint agent token: %v", err)
+		}
+		return token
+	}
+	customerToken := func() string {
+		token, _, err := utils.LoginCustomerToken(&env.customer)
+		if err != nil {
+			t.Fatalf("mint customer token: %v", err)
+		}
+		return token
+	}
+	a1, c1 := agentToken(), customerToken()
+
+	env.resetAdmin(t, env.adminX.Email, "new-pass")
+
+	if w := env.call("S-token", "/admin/ping", t3); w.Code != http.StatusOK {
+		t.Fatalf("another admin must be unaffected by X's reset: want 200, got %d", w.Code)
+	}
+	if w := env.call("A-token", "/agent/ping", a1); w.Code != http.StatusOK {
+		t.Fatalf("an agent must be unaffected by an admin reset: want 200, got %d", w.Code)
+	}
+	if w := env.call("X-token", "/customer/ping", c1); w.Code != http.StatusOK {
+		t.Fatalf("a customer must be unaffected by an admin reset: want 200, got %d", w.Code)
+	}
+}
+
+// T-PH1-9d: the legacy guard's refresh block cannot resurrect a revoked session.
+func Test_T_PH1_9d_RefreshRejectedAfterReset(t *testing.T) {
+	env := newPH19Env(t, "old-pass")
+	t1 := env.adminToken(t, env.adminX)
+
+	first := env.call("x-token", "/legacy/admin/ping", t1)
+	if first.Code != http.StatusOK || first.Header().Get("new-token") == "" {
+		t.Fatalf("pre-reset refresh path: want 200 + new-token, got %d header=%q",
+			first.Code, first.Header().Get("new-token"))
+	}
+	t.Logf("A10 pre-reset refresh issued a new token (len=%d)", len(first.Header().Get("new-token")))
+
+	env.resetAdmin(t, env.adminX.Email, "new-pass")
+
+	w := env.call("x-token", "/legacy/admin/ping", t1)
+	t.Logf("A10 refresh of a revoked token: %d new-token=%q body=%s",
+		w.Code, w.Header().Get("new-token"), strings.TrimSpace(w.Body.String()))
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("a revoked token must not be refreshable: want 401, got %d", w.Code)
+	}
+	if w.Header().Get("new-token") != "" {
+		t.Fatal("a revoked token must not receive a refreshed token")
+	}
+}
+
+// T-PH1-9e: the same revocation service evicts agent and customer sessions. Neither domain
+// has a reset endpoint today, so the shared function a future reset will call is exercised
+// directly — the guard behaviour is identical to the admin case above.
+func Test_T_PH1_9e_AgentAndCustomerDomainsRevoked(t *testing.T) {
+	env := newPH19Env(t, "old-pass")
+	jwtSvc := systemService.JwtService{}
+
+	agentA, _, err := utils.LoginAgentToken(ph19AgentLogin{agent: env.agent})
+	if err != nil {
+		t.Fatalf("mint agent token: %v", err)
+	}
+	if w := env.call("A-token", "/agent/ping", agentA); w.Code != http.StatusOK {
+		t.Fatalf("agent pre-revocation: want 200, got %d", w.Code)
+	}
+	if err := jwtSvc.RevokeSessions(nil, utils.PrincipalAgent, env.agent.ID); err != nil {
+		t.Fatalf("revoke agent sessions: %v", err)
+	}
+	if w := env.call("A-token", "/agent/ping", agentA); w.Code != http.StatusUnauthorized {
+		t.Fatalf("agent token must be rejected after revocation: want 401, got %d", w.Code)
+	}
+	// A real login reloads the row, so the fresh token carries the new epoch.
+	if err := env.db.First(&env.agent, env.agent.ID).Error; err != nil {
+		t.Fatalf("reload agent: %v", err)
+	}
+	agentB, _, err := utils.LoginAgentToken(ph19AgentLogin{agent: env.agent})
+	if err != nil {
+		t.Fatalf("re-mint agent token: %v", err)
+	}
+	if w := env.call("A-token", "/agent/ping", agentB); w.Code != http.StatusOK {
+		t.Fatalf("a fresh agent session must work: want 200, got %d", w.Code)
+	}
+
+	customerA, _, err := utils.LoginCustomerToken(&env.customer)
+	if err != nil {
+		t.Fatalf("mint customer token: %v", err)
+	}
+	if w := env.call("X-token", "/customer/ping", customerA); w.Code != http.StatusOK {
+		t.Fatalf("customer pre-revocation: want 200, got %d", w.Code)
+	}
+	if err := jwtSvc.RevokeSessions(nil, utils.PrincipalCustomer, env.customer.ID); err != nil {
+		t.Fatalf("revoke customer sessions: %v", err)
+	}
+	if w := env.call("X-token", "/customer/ping", customerA); w.Code != http.StatusUnauthorized {
+		t.Fatalf("customer token must be rejected after revocation: want 401, got %d", w.Code)
+	}
+	if err := env.db.First(&env.customer, env.customer.ID).Error; err != nil {
+		t.Fatalf("reload customer: %v", err)
+	}
+	customerB, _, err := utils.LoginCustomerToken(&env.customer)
+	if err != nil {
+		t.Fatalf("re-mint customer token: %v", err)
+	}
+	if w := env.call("X-token", "/customer/ping", customerB); w.Code != http.StatusOK {
+		t.Fatalf("a fresh customer session must work: want 200, got %d", w.Code)
+	}
+	// The failure path must be an error, never a silent success: a reset that cannot revoke
+	// has to tell the caller (A11).
+	if err := jwtSvc.RevokeSessions(nil, utils.PrincipalAgent, 987654); err == nil {
+		t.Fatal("revoking sessions for a missing account must return an error")
+	}
+	if err := jwtSvc.RevokeSessions(nil, utils.PrincipalNone, env.agent.ID); err == nil {
+		t.Fatal("revoking an unknown principal type must return an error")
+	}
+	t.Log("agent and customer domains: old sessions revoked, fresh sessions accepted")
 }

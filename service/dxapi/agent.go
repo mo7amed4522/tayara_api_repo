@@ -23,6 +23,9 @@ func (a agentLoginAdapter) GetUsername() string { return a.agent.GetAgentname() 
 func (a agentLoginAdapter) GetNickname() string { return a.agent.CompanyName }
 func (a agentLoginAdapter) GetUserId() uint     { return a.agent.ID }
 func (a agentLoginAdapter) GetUserInfo() any    { return a.agent }
+func (a agentLoginAdapter) GetSessionEpoch() uint {
+	return a.agent.SessionEpoch
+}
 
 // Register creates a pending-approval agent account (public).
 func (s *AgentServices) Register(req dxapiReq.AgentRegisterReq) (*dxapi.DxAgentProfile, error) {

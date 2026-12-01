@@ -124,16 +124,32 @@ func LoginAgentToken(user system.Login) (token string, claims systemReq.CustomCl
 // The caller decides the domain by choosing the JWT (key + audience).
 func loginTokenWith(user system.Login, authorityID uint, j *JWT) (token string, claims systemReq.CustomClaims, err error) {
 	claims = j.CreateClaims(systemReq.BaseClaims{
-		ID:          user.GetUserId(),
-		NickName:    user.GetNickname(),
-		Username:    user.GetUsername(),
-		AuthorityId: authorityID,
+		ID:           user.GetUserId(),
+		NickName:     user.GetNickname(),
+		Username:     user.GetUsername(),
+		AuthorityId:  authorityID,
+		SessionEpoch: sessionEpochOf(user),
 	})
 	token, err = j.CreateToken(claims)
 	if err != nil {
 		return
 	}
 	return
+}
+
+// sessionEpochProvider is implemented by the identity rows. It is deliberately NOT added to
+// the system.Login interface: login adapters that do not carry a row (and their tests) keep
+// compiling, and a missing implementation means epoch 0, the value of an account that has
+// never reset its password.
+type sessionEpochProvider interface {
+	GetSessionEpoch() uint
+}
+
+func sessionEpochOf(user system.Login) uint {
+	if p, ok := user.(sessionEpochProvider); ok {
+		return p.GetSessionEpoch()
+	}
+	return 0
 }
 
 // GetBxClaims Get the bxapi claims from the Gin's Context after parsing with jwt
@@ -146,5 +162,3 @@ func GetBxClaims(c *gin.Context) (*bxapiReq.CustomClaims, error) {
 	}
 	return claims, err
 }
-
-

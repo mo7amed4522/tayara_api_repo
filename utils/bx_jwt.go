@@ -55,6 +55,7 @@ func (j *BxJWT) CreateClaims(baseClaims bxapiReq.BaseClaims) bxapiReq.CustomClai
 		BufferTime: 60 * 60 * 24 * 7, // 7-day buffer period
 		RegisteredClaims: jwt.RegisteredClaims{
 			Audience:  jwt.ClaimStrings{"BxAPI"},                           // Audience
+			IssuedAt:  jwt.NewNumericDate(time.Now()),                      // iat: informational; PH1-9 enforces the session epoch claim
 			NotBefore: jwt.NewNumericDate(time.Now().Add(-1000)),           // Signature effective time
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(expiresDuration)), // Expiration time
 			Issuer:    global.GVA_CONFIG.JWT.Issuer,                        // Signature issuer
