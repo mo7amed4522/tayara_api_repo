@@ -37,6 +37,7 @@ import (
 	bookingrouter "github.com/mo7amed4522/tayara_api/router/booking"
 	bxapiRouter "github.com/mo7amed4522/tayara_api/router/bxapi"
 	dxapiRouter "github.com/mo7amed4522/tayara_api/router/dxapi"
+	paymentrouter "github.com/mo7amed4522/tayara_api/router/payment"
 	systemRouter "github.com/mo7amed4522/tayara_api/router/system"
 	paymentService "github.com/mo7amed4522/tayara_api/service/payment"
 	systemService "github.com/mo7amed4522/tayara_api/service/system"
@@ -1752,4 +1753,457 @@ func Test_T_PH1_11d_DummyBcryptIsRealAndCurrent(t *testing.T) {
 	}
 	t.Logf("D: dummy hash cost=%d (current BcryptHash cost=%d), one burn took %v, verifies=%v",
 		gotCost, wantCost, elapsed, utils.BcryptCheck(dummyPassword, utils.DummyPasswordHash))
+}
+
+// --- PH1-12: Phase 1 conformance suite (T-01..T-06) -----------------------------------------
+//
+// The plan's §8 matrix asserted at the HTTP boundary. Every request below goes through the real
+// gin engine, the real domain guards (PH1-2) and the real handlers: nothing is mocked and no
+// principal is injected into the context. Identity rows are seeded through the DB — the admin
+// registration endpoint is rate-limited by PH1-10 and agent/customer registration needs catalog
+// fixtures — but every token is minted by calling the real login endpoint and asserting success,
+// never constructed by hand.
+
+const (
+	ph112CustomerAPass = "ph112-customer-a-pass"
+	ph112CustomerBPass = "ph112-customer-b-pass"
+	ph112AgentAPass    = "ph112-agent-a-pass"
+	ph112AgentBPass    = "ph112-agent-b-pass"
+	ph112AdminPass     = "ph112-admin-pass"
+
+	ph112AgentLicense  = "LIC-PH112-554433"
+	ph112AgentPassport = "PH112P998877"
+)
+
+type ph112Env struct {
+	t  *testing.T
+	r  *gin.Engine
+	db *gorm.DB
+
+	customerA, customerB bxapiModel.BxsUserProfile
+	agentA, agentB       dxapiModel.DxAgentProfile
+	admin                systemModel.SysAdminProfile
+
+	// bookingA is owned by customerA and assigned to agentA; bookingB by customerB/agentB.
+	bookingA bookingModel.Booking
+	bookingB bookingModel.Booking
+
+	customerAToken, customerBToken string
+	agentAToken, agentBToken       string
+	adminToken                     string
+}
+
+// newPH112Env builds one sqlite-backed server with the real guards and the real routers mounted
+// on their production groups (public credit + customer + agent + admin), then logs each
+// fixture in through the real login endpoint.
+func newPH112Env(t *testing.T) *ph112Env {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(
+		&systemModel.SysAdminProfile{}, &bxapiModel.BxsUserProfile{}, &dxapiModel.DxAgentProfile{},
+		&bookingModel.Booking{}, &bookingModel.BookingTraveler{}, &bookingModel.BookingOffer{},
+		&bookingModel.BookingDocument{}, &bookingModel.BookingStatusHistory{}, &engageModel.Review{},
+	); err != nil {
+		t.Fatalf("migrate models: %v", err)
+	}
+	// The public agent-detail aggregation reads catalog_package and base_country; only the
+	// columns those read paths touch are needed for the projection proof.
+	if err := db.Exec("CREATE TABLE IF NOT EXISTS catalog_package (id integer primary key, package_code text, agent_id integer, name text, cover_image_url text, category text, days_duration integer, display_price integer, discount_percent integer, available_seats integer, next_departure_date datetime, status text, destination_country_id integer, approved_at datetime, created_at datetime, updated_at datetime, deleted_at datetime)").Error; err != nil {
+		t.Fatalf("create catalog_package: %v", err)
+	}
+	if err := db.Exec("CREATE TABLE IF NOT EXISTS base_country (id integer primary key, name_en text, deleted_at datetime)").Error; err != nil {
+		t.Fatalf("create base_country: %v", err)
+	}
+
+	prevDB, prevConfig, prevCache, prevLog := global.GVA_DB, global.GVA_CONFIG, global.BlackCache, global.GVA_LOG
+	global.GVA_DB = db
+	global.BlackCache = local_cache.NewCache()
+	if global.GVA_LOG == nil {
+		global.GVA_LOG = zap.NewNop()
+	}
+	cfg := config.Server{}
+	cfg.System.Env = "local"
+	cfg.JWT.SigningKey = "ph112-admin-signing-key-32-bytes!"
+	cfg.JWT.AgentSigningKey = "ph112-agent-signing-key-32-bytes!"
+	cfg.JWT.CustomerSigningKey = "ph112-customer-signing-key-32-byt"
+	cfg.JWT.Issuer = "tayara-ph112"
+	cfg.JWT.ExpiresTime = "1h"
+	cfg.JWT.BufferTime = "1h"
+	global.GVA_CONFIG = cfg
+	t.Cleanup(func() {
+		global.GVA_DB = prevDB
+		global.GVA_CONFIG = prevConfig
+		global.BlackCache = prevCache
+		global.GVA_LOG = prevLog
+	})
+
+	env := &ph112Env{t: t, db: db}
+	env.admin = systemModel.SysAdminProfile{
+		Username: "ph112-admin", Email: "ph112-admin@example.com", Password: utils.BcryptHash(ph112AdminPass),
+	}
+	if err := db.Create(&env.admin).Error; err != nil {
+		t.Fatalf("seed admin: %v", err)
+	}
+	env.customerA = bxapiModel.BxsUserProfile{
+		FullName: "Ph Twelve A", Username: "ph112-customer-a", Email: "ph112-customer-a@example.com",
+		Password: utils.BcryptHash(ph112CustomerAPass), Status: "active",
+	}
+	env.customerB = bxapiModel.BxsUserProfile{
+		FullName: "Ph Twelve B", Username: "ph112-customer-b", Email: "ph112-customer-b@example.com",
+		Password: utils.BcryptHash(ph112CustomerBPass), Status: "active",
+	}
+	if err := db.Create(&env.customerA).Error; err != nil {
+		t.Fatalf("seed customer A: %v", err)
+	}
+	if err := db.Create(&env.customerB).Error; err != nil {
+		t.Fatalf("seed customer B: %v", err)
+	}
+	// Two vendors with different scopes: their commercial terms and licence differ, so a
+	// leaked field is attributable to one of them in the body-level assertions.
+	env.agentA = dxapiModel.DxAgentProfile{
+		CompanyName: "Ph Twelve Vendor A", BusinessEmail: "ph112-vendor-a@example.com",
+		Phone: "+971500000011", City: "Dubai", Country: "AE", Status: "active",
+		LicenseNumber: ph112AgentLicense, CommissionPercent: 1234, SLAHours: 5,
+		Password: utils.BcryptHash(ph112AgentAPass),
+	}
+	env.agentB = dxapiModel.DxAgentProfile{
+		CompanyName: "Ph Twelve Vendor B", BusinessEmail: "ph112-vendor-b@example.com",
+		Phone: "+971500000022", City: "Abu Dhabi", Country: "AE", Status: "active",
+		LicenseNumber: "LIC-PH112-998877", CommissionPercent: 2345, SLAHours: 7,
+		Password: utils.BcryptHash(ph112AgentBPass),
+	}
+	if err := db.Create(&env.agentA).Error; err != nil {
+		t.Fatalf("seed agent A: %v", err)
+	}
+	if err := db.Create(&env.agentB).Error; err != nil {
+		t.Fatalf("seed agent B: %v", err)
+	}
+
+	env.bookingA = bookingModel.Booking{
+		BookingCode: "PH112-BK-A", UserID: env.customerA.ID, AgentID: env.agentA.ID,
+		BookingStatus: "requested", PaymentStatus: "pending", KYCStatus: "not_submitted",
+		Currency: "AED", TravelerCount: 1,
+	}
+	env.bookingB = bookingModel.Booking{
+		BookingCode: "PH112-BK-B", UserID: env.customerB.ID, AgentID: env.agentB.ID,
+		BookingStatus: "requested", PaymentStatus: "pending", KYCStatus: "not_submitted",
+		Currency: "AED", TravelerCount: 1,
+	}
+	if err := db.Create(&env.bookingA).Error; err != nil {
+		t.Fatalf("seed booking A: %v", err)
+	}
+	if err := db.Create(&env.bookingB).Error; err != nil {
+		t.Fatalf("seed booking B: %v", err)
+	}
+	dob := time.Date(1988, 7, 4, 0, 0, 0, 0, time.UTC)
+	if err := db.Create(&bookingModel.BookingTraveler{
+		BookingID: env.bookingA.ID, IsBooker: true, FullName: "Traveler Twelve A", DOB: &dob,
+		PassportNumber: ph112AgentPassport, Email: "ph112-traveler-a@example.com",
+		Phone: "+971500000033", DocStatus: "not_submitted",
+	}).Error; err != nil {
+		t.Fatalf("seed traveler: %v", err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	public := r.Group("")
+	bx := r.Group("")
+	bx.Use(middleware.BxDomainJWTAuth())
+	manage := r.Group("")
+	manage.Use(middleware.ManageJWTAuth())
+	system := r.Group("")
+	system.Use(middleware.SystemJWTAuth())
+
+	// The real routers on their production groups (initialize/router_biz.go).
+	systemRouter.SysAdminProfileRouter{}.InitSysAdminProfileRouter(public, system)
+	bxapiRouter.UserRouter{}.InitUserRouter(public, bx, system)
+	dxapiRouter.AgentRouter{}.InitAgentRouter(public, manage, system)
+	bookingrouter.BookingRouter{}.InitBookingRouter(public, bx, manage, system)
+	paymentrouter.PaymentRouter{}.InitPaymentRouter(public, bx, manage, system)
+	bxapiRouter.AgentDetailRouter{}.InitAgentDetailRouter(public)
+	env.r = r
+
+	env.customerAToken = env.login("/api/v1/user/login",
+		fmt.Sprintf(`{"username":%q,"password":%q}`, env.customerA.Username, ph112CustomerAPass))
+	env.customerBToken = env.login("/api/v1/user/login",
+		fmt.Sprintf(`{"username":%q,"password":%q}`, env.customerB.Username, ph112CustomerBPass))
+	env.agentAToken = env.login("/api/v1/agent/login",
+		fmt.Sprintf(`{"businessEmail":%q,"password":%q}`, env.agentA.BusinessEmail, ph112AgentAPass))
+	env.agentBToken = env.login("/api/v1/agent/login",
+		fmt.Sprintf(`{"businessEmail":%q,"password":%q}`, env.agentB.BusinessEmail, ph112AgentBPass))
+	env.adminToken = env.login("/api/v1/system/login",
+		fmt.Sprintf(`{"email":%q,"password":%q}`, env.admin.Email, ph112AdminPass))
+	return env
+}
+
+func (e *ph112Env) do(method, path, header, token, body string) *httptest.ResponseRecorder {
+	e.t.Helper()
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if header != "" && token != "" {
+		req.Header.Set(header, token)
+	}
+	req.RemoteAddr = "10.60.0.1:45678"
+	e.r.ServeHTTP(w, req)
+	return w
+}
+
+// login drives the real login endpoint and returns the minted token. It never prints the token.
+func (e *ph112Env) login(route, body string) string {
+	e.t.Helper()
+	w := e.do(http.MethodPost, route, "", "", body)
+	var envelope struct {
+		Code int `json:"code"`
+		Data struct {
+			Token string `json:"token"`
+		} `json:"data"`
+		Msg string `json:"msg"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil {
+		e.t.Fatalf("login %s: decode envelope: %v (status=%d)", route, err, w.Code)
+	}
+	if w.Code != http.StatusOK || envelope.Code != 0 || envelope.Data.Token == "" {
+		e.t.Fatalf("login %s: want HTTP 200 + success + token, got status=%d code=%d tokenEmpty=%v msg=%q",
+			route, w.Code, envelope.Code, envelope.Data.Token == "", envelope.Msg)
+	}
+	return envelope.Data.Token
+}
+
+// data decodes the {code,data,msg} envelope and returns data as generic JSON.
+func (e *ph112Env) data(w *httptest.ResponseRecorder) any {
+	e.t.Helper()
+	var envelope struct {
+		Code int             `json:"code"`
+		Data json.RawMessage `json:"data"`
+		Msg  string          `json:"msg"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil {
+		e.t.Fatalf("decode envelope: %v body=%s", err, w.Body.String())
+	}
+	var data any
+	if len(envelope.Data) > 0 {
+		if err := json.Unmarshal(envelope.Data, &data); err != nil {
+			e.t.Fatalf("decode data: %v body=%s", err, w.Body.String())
+		}
+	}
+	return data
+}
+
+// ph112WalkKeys visits every key/value pair anywhere in a decoded JSON document.
+func ph112WalkKeys(v any, visit func(key string, value any)) {
+	switch node := v.(type) {
+	case map[string]any:
+		for k, child := range node {
+			visit(k, child)
+			ph112WalkKeys(child, visit)
+		}
+	case []any:
+		for _, child := range node {
+			ph112WalkKeys(child, visit)
+		}
+	}
+}
+
+// T-01: an agent asking for another agent's booking gets 404 — not 403 (no existence oracle),
+// not 200. The owner's own read must still succeed, so the test cannot pass on a missing row.
+func Test_T_PH1_12a_CrossTenantAgentBookingIs404(t *testing.T) {
+	env := newPH112Env(t)
+	cases := []struct {
+		name       string
+		token      string
+		bookingID  uint
+		wantStatus int
+	}{
+		{"agent A reads its own booking", env.agentAToken, env.bookingA.ID, http.StatusOK},
+		{"agent A reads agent B's booking", env.agentAToken, env.bookingB.ID, http.StatusNotFound},
+		{"agent B reads agent A's booking", env.agentBToken, env.bookingA.ID, http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := env.do(http.MethodGet,
+				fmt.Sprintf("/api/v1/booking/manage/detail?id=%d", tc.bookingID),
+				middleware.ManageTokenHeader, tc.token, "")
+			if w.Code != tc.wantStatus {
+				t.Fatalf("%s: want %d, got %d body=%s", tc.name, tc.wantStatus, w.Code, w.Body.String())
+			}
+			t.Logf("%s: %d", tc.name, w.Code)
+		})
+	}
+}
+
+// T-02: a customer asking for another customer's booking gets 404. The two customers are
+// distinct on owner id AND their bookings belong to different vendors, so the scoped query —
+// not an incidental shared tenant — is what refuses the read.
+func Test_T_PH1_12b_CrossTenantCustomerBookingIs404(t *testing.T) {
+	env := newPH112Env(t)
+	cases := []struct {
+		name       string
+		token      string
+		bookingID  uint
+		wantStatus int
+	}{
+		{"customer A reads its own booking", env.customerAToken, env.bookingA.ID, http.StatusOK},
+		{"customer A reads customer B's booking", env.customerAToken, env.bookingB.ID, http.StatusNotFound},
+		{"customer B reads customer A's booking", env.customerBToken, env.bookingA.ID, http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := env.do(http.MethodGet,
+				fmt.Sprintf("/api/v1/booking/detail?id=%d", tc.bookingID),
+				middleware.BxTokenHeader, tc.token, "")
+			if w.Code != tc.wantStatus {
+				t.Fatalf("%s: want %d, got %d body=%s", tc.name, tc.wantStatus, w.Code, w.Body.String())
+			}
+			t.Logf("%s: %d", tc.name, w.Code)
+		})
+	}
+}
+
+// T-03: a customer token presented to the admin commission-override route is rejected by the
+// system guard with 401. An admin token on the same route is not rejected by auth, which is
+// what proves the 401 is the domain boundary and not an unmounted route.
+func Test_T_PH1_12c_CustomerTokenOnAdminRouteIs401(t *testing.T) {
+	env := newPH112Env(t)
+	const overridePath = "/api/v1/payment/commission/override"
+	body := fmt.Sprintf(`{"bookingId":%d,"commissionPercent":900,"reason":"ph112 conformance"}`, env.bookingA.ID)
+	cases := []struct {
+		name       string
+		header     string
+		token      string
+		wantStatus int
+	}{
+		{"customer token on admin route", middleware.BxTokenHeader, env.customerAToken, http.StatusUnauthorized},
+		{"agent token on admin route", middleware.ManageTokenHeader, env.agentAToken, http.StatusUnauthorized},
+		// The same tokens presented in the admin header must still be rejected: the split is
+		// the signing key + audience (PH1-2), not just which header the client happened to use.
+		{"customer token in admin header", middleware.SystemTokenHeader, env.customerAToken, http.StatusUnauthorized},
+		{"agent token in admin header", middleware.SystemTokenHeader, env.agentAToken, http.StatusUnauthorized},
+		{"no token on admin route", "", "", http.StatusUnauthorized},
+		{"admin token on admin route", middleware.SystemTokenHeader, env.adminToken, http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := env.do(http.MethodPost, overridePath, tc.header, tc.token, body)
+			if w.Code != tc.wantStatus {
+				t.Fatalf("%s: want %d, got %d body=%s", tc.name, tc.wantStatus, w.Code, w.Body.String())
+			}
+			t.Logf("%s: %d", tc.name, w.Code)
+		})
+	}
+}
+
+// T-04: an unauthenticated write on the customer booking route is 401 before the handler.
+// A customer token on the same route is not 401, so the route is reachable and the 401 comes
+// from the guard rather than from a route that does not exist.
+func Test_T_PH1_12d_UnauthenticatedCustomerWriteIs401(t *testing.T) {
+	env := newPH112Env(t)
+	body := `{"type":"package","packageId":1,"travelerCount":1}`
+	cases := []struct {
+		name       string
+		header     string
+		token      string
+		wantStatus int
+	}{
+		{"unauthenticated POST /api/v1/booking", "", "", http.StatusUnauthorized},
+		{"customer token POST /api/v1/booking", middleware.BxTokenHeader, env.customerAToken, http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := env.do(http.MethodPost, "/api/v1/booking", tc.header, tc.token, body)
+			if w.Code != tc.wantStatus {
+				t.Fatalf("%s: want %d, got %d body=%s", tc.name, tc.wantStatus, w.Code, w.Body.String())
+			}
+			t.Logf("%s: %d", tc.name, w.Code)
+		})
+	}
+}
+
+// T-05: the vendor surfaces carry no passport in the clear.
+//
+// Two surfaces are asserted because §8 names the public agent-detail while the Phase 1 exit
+// checklist says "passport masking in vendor response": (a) the public agent-detail payload
+// must contain no passport/vendor-PII field at all, and (b) the vendor's own booking detail
+// must mask the traveler passport before the booking reaches processing. Both are body-level
+// checks; the masking format is not asserted beyond "not the stored plaintext", per §8's
+// under-specification (recorded in the PH1-12 report, not invented here).
+func Test_T_PH1_12e_VendorResponsePassportMasked(t *testing.T) {
+	env := newPH112Env(t)
+	w := env.do(http.MethodGet,
+		fmt.Sprintf("/api/v1/customer/agent/detail?agentId=%d", env.agentA.ID), "", "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("public agent detail: want 200, got %d body=%s", w.Code, w.Body.String())
+	}
+	payload := env.data(w)
+	ph112WalkKeys(payload, func(key string, value any) {
+		lower := strings.ToLower(key)
+		for _, forbidden := range []string{"passport", "license", "licence", "email", "phone"} {
+			if strings.Contains(lower, forbidden) {
+				t.Fatalf("public agent detail leaked field %q (=%v)", key, value)
+			}
+		}
+	})
+	if strings.Contains(w.Body.String(), ph112AgentLicense) || strings.Contains(w.Body.String(), ph112AgentPassport) {
+		t.Fatalf("public agent detail leaked a stored vendor identifier: %s", w.Body.String())
+	}
+	t.Logf("public agent detail carries no vendor PII field and no stored identifier")
+
+	vendor := env.do(http.MethodGet,
+		fmt.Sprintf("/api/v1/booking/manage/detail?id=%d", env.bookingA.ID),
+		middleware.ManageTokenHeader, env.agentAToken, "")
+	if vendor.Code != http.StatusOK {
+		t.Fatalf("vendor booking detail: want 200, got %d body=%s", vendor.Code, vendor.Body.String())
+	}
+	travelers, _ := env.data(vendor).(map[string]any)["travelers"].([]any)
+	if len(travelers) == 0 {
+		t.Fatalf("vendor booking detail returned no travelers: %s", vendor.Body.String())
+	}
+	traveler := travelers[0].(map[string]any)
+	masked, _ := traveler["passport_masked"].(string)
+	if masked == "" {
+		t.Fatalf("vendor booking detail has no passport field: %v", traveler)
+	}
+	if masked == ph112AgentPassport {
+		t.Fatalf("vendor saw the traveler passport in the clear before processing: %q", masked)
+	}
+	if strings.Contains(vendor.Body.String(), ph112AgentPassport) {
+		t.Fatalf("vendor booking detail leaked the raw passport: %s", vendor.Body.String())
+	}
+	t.Logf("vendor passport at requested status = %q (raw value not present)", masked)
+}
+
+// T-06: the public agent-detail payload carries no commission_percent — the field is absent,
+// not zero, and no value in the body equals the seeded commercial term.
+func Test_T_PH1_12f_PublicAgentDetailHasNoCommission(t *testing.T) {
+	env := newPH112Env(t)
+	w := env.do(http.MethodGet,
+		fmt.Sprintf("/api/v1/customer/agent/detail?agentId=%d", env.agentA.ID), "", "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("public agent detail: want 200, got %d body=%s", w.Code, w.Body.String())
+	}
+	payload := env.data(w)
+	ph112WalkKeys(payload, func(key string, value any) {
+		lower := strings.ToLower(key)
+		for _, forbidden := range []string{"commission_percent", "commissionpercent", "slahours", "sla_hours", "approvedby", "approved_by", "rejectedreason", "rejected_reason"} {
+			if strings.ReplaceAll(lower, "-", "_") == forbidden {
+				t.Fatalf("public agent detail leaked %q (=%v)", key, value)
+			}
+		}
+	})
+	// The seeded value is 1234 basis points; it must not appear as any value either.
+	var leaked bool
+	ph112WalkKeys(payload, func(_ string, value any) {
+		if num, ok := value.(float64); ok && num == 1234 {
+			leaked = true
+		}
+	})
+	if leaked {
+		t.Fatalf("public agent detail exposed the vendor commission value: %s", w.Body.String())
+	}
+	t.Logf("public agent detail carries no commission_percent / sla / reviewer field")
 }
