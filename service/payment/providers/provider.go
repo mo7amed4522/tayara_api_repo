@@ -39,6 +39,13 @@ type Provider interface {
 	Refund(ctx context.Context, intentID string, amount *int64, reason string) (string, error)
 }
 
+// Voider is implemented by providers that can cancel an uncaptured authorization (void). The
+// settlement task uses it when payment.auto_refund_before_capture is on; providers without Void
+// auto-release unused authorizations, so the local lifecycle is still moved to cancelled.
+type Voider interface {
+	Void(ctx context.Context, intentID string, reason string) error
+}
+
 // Get resolves the provider for a payment method, or nil if unknown.
 func Get(method string) Provider {
 	switch method {

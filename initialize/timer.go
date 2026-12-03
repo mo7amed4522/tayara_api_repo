@@ -1,111 +1,96 @@
 package initialize
 
 import (
-	"time"
-
 	"github.com/mo7amed4522/tayara_api/global"
-	"github.com/mo7amed4522/tayara_api/service/booking"
-	"github.com/mo7amed4522/tayara_api/service/engage"
-	recommendationService "github.com/mo7amed4522/tayara_api/service/recommendation"
-	supportService "github.com/mo7amed4522/tayara_api/service/support"
-	supportPush "github.com/mo7amed4522/tayara_api/service/support/push"
+	"github.com/mo7amed4522/tayara_api/task"
+	taskCatalog "github.com/mo7amed4522/tayara_api/task/catalog"
+	"github.com/mo7amed4522/tayara_api/utils/bloom"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
+// Timer is the ONLY scheduler wiring in the project. It reads `Timer:` from config.yaml, arms the
+// GVA cron scheduler (global.GVA_Timer) with the enabled task.* functions, and runs the optional
+// boot-time drains. There is no business logic here and no time.NewTicker goroutine: every
+// recurring job lives in package task and gets its cadence from config.
 func Timer() {
-	// Booking SLA watchdog: every minute scan for breached SLA timers (agent response /
-	// user payment) and apply the configured auto action through the guarded transition.
-	go func() {
-		if global.GVA_DB == nil {
-			return
-		}
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
-		var svc booking.BookingServices
-		for range ticker.C {
-			if err := svc.ProcessOverdueSLA(); err != nil {
-				global.GVA_LOG.Warn("booking SLA sweep failed", zap.Error(err))
-			}
-			// release reservation holds that outlived their pay window
-			if err := svc.ReleaseExpiredHolds(); err != nil {
-				global.GVA_LOG.Warn("hold release sweep failed", zap.Error(err))
-			}
-		}
-	}()
-	// Support presence expiry: repair state left behind by a killed process (TTL sweep).
-	go func() {
-		ticker := time.NewTicker(30 * time.Second)
-		defer ticker.Stop()
-		var svc supportService.PresenceServices
-		for range ticker.C {
-			if err := svc.SweepExpired(); err != nil {
-				global.GVA_LOG.Warn("support presence sweep failed", zap.Error(err))
+	cfg := global.GVA_CONFIG.Timer
+	if !cfg.Start {
+		global.GVA_LOG.Info("timer is disabled (Timer.start = false)")
+		return
+	}
+
+	handlers := task.Handlers()
+	jobs := taskCatalog.Jobs()
+
+	// Boot-time work that must not be a loose goroutine in main: prime the booking-code bloom
+	// filter before traffic arrives (rebuilt hourly by the bloom_rebuild task).
+	for _, job := range jobs {
+		if job.Key == "bloom_rebuild" && job.Active() {
+			if err := bloom.InitBookingCodeFilter(); err != nil {
+				global.GVA_LOG.Warn("booking code bloom init failed", zap.Error(err))
 			}
 		}
-	}()
-	// Support last-seen flush + orphan attachment sweep.
-	go func() {
-		if global.GVA_DB == nil {
-			return
+	}
+
+	registered := 0
+	for _, job := range jobs {
+		if !job.Active() {
+			global.GVA_LOG.Info("scheduled task disabled", zap.String("task", job.Key))
+			continue
 		}
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
-		var lastSeen supportService.LastSeenServices
-		var attachments supportService.AttachmentServices
-		var outbox supportService.OutboxServices
-		for range ticker.C {
-			if err := lastSeen.Flush(); err != nil {
-				global.GVA_LOG.Warn("support last seen flush failed", zap.Error(err))
-			}
-			if err := attachments.OrphanCleanup(); err != nil {
-				global.GVA_LOG.Warn("support orphan attachment sweep failed", zap.Error(err))
-			}
-			if err := outbox.Sweep(); err != nil {
-				global.GVA_LOG.Warn("support outbox sweep failed", zap.Error(err))
-			}
+		fn, ok := handlers[job.Key]
+		if !ok {
+			global.GVA_LOG.Error("scheduled task has no handler", zap.String("task", job.Key))
+			continue
 		}
-	}()
-	// Support push retry: re-attempt failed dispatches until the attempt cap (append-only).
-	go func() {
-		if global.GVA_DB == nil || !global.GVA_CONFIG.Support.Push.Enabled {
-			return
+		if _, err := global.GVA_Timer.AddTaskByFunc("tayara", job.Spec, cronFunc(fn), job.Key); err != nil {
+			global.GVA_LOG.Error("failed to register scheduled task",
+				zap.String("task", job.Key), zap.String("spec", job.Spec), zap.Error(err))
+			continue
 		}
-		ticker := time.NewTicker(2 * time.Minute)
-		defer ticker.Stop()
-		var svc supportPush.PushServices
-		for range ticker.C {
-			if err := svc.RetryFailed(); err != nil {
-				global.GVA_LOG.Warn("support push retry sweep failed", zap.Error(err))
-			}
+		registered++
+		global.GVA_LOG.Info("scheduled task registered", zap.String("task", job.Key), zap.String("spec", job.Spec))
+	}
+
+	// Table cleanup keeps the GVA-style `Timer.detail` contract and its own spec.
+	if len(cfg.Detail) > 0 {
+		spec := cfg.Spec
+		if spec == "" {
+			spec = "@daily"
 		}
-	}()
-	// Recommendation engine: refresh each enabled placement when its RefreshCron interval elapsed.
-	// The engine itself takes a per-placement lock so only one instance runs a placement.
-	go func() {
-		if global.GVA_DB == nil {
-			return
+		if _, err := global.GVA_Timer.AddTaskByFunc("tayara", spec, cronFunc(task.ClearTable), "clear_table"); err != nil {
+			global.GVA_LOG.Error("failed to register clear_table task", zap.Error(err))
+		} else {
+			registered++
 		}
-		ticker := time.NewTicker(10 * time.Minute)
-		defer ticker.Stop()
-		var svc recommendationService.RecommendationServices
-		for range ticker.C {
-			if err := svc.GenerateDue(); err != nil {
-				global.GVA_LOG.Warn("recommendation refresh sweep failed", zap.Error(err))
-			}
+	}
+
+	// Drain the backlog synchronously at boot so a restart does not wait a full period for
+	// breached SLAs / expired holds. Runs after cron registration, so a slow drain cannot delay
+	// the first tick beyond the spec.
+	for _, job := range jobs {
+		if !job.RunOnBoot || !job.Active() {
+			continue
 		}
-	}()
-	// Ad scheduler: flip scheduled -> active at start_datetime and active -> expired at end.
-	go func() {
-		if global.GVA_DB == nil {
-			return
+		if fn, ok := handlers[job.Key]; ok {
+			_ = fn(global.GVA_DB)
 		}
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
-		var ads engage.AdServices
-		for range ticker.C {
-			if err := ads.RunScheduler(); err != nil {
-				global.GVA_LOG.Warn("ad scheduler failed", zap.Error(err))
-			}
-		}
-	}()
+	}
+
+	global.GVA_LOG.Info("timer started", zap.Int("jobs", registered))
+}
+
+// cronFunc adapts a task entry point to the cron scheduler's func() signature.
+func cronFunc(fn func(*gorm.DB) error) func() {
+	return func() { _ = fn(global.GVA_DB) }
+}
+
+// ShutdownTimer stops the cron scheduler and waits for in-flight task goroutines to return. Call
+// it from main.go with defer, after initialize.Timer().
+func ShutdownTimer() {
+	if global.GVA_Timer == nil {
+		return
+	}
+	global.GVA_Timer.Close()
 }

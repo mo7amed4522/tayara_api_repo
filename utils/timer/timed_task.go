@@ -8,6 +8,9 @@ import (
 
 type Timer interface {
 
+	// AddTaskByFunc registers a function task on the named cron and starts it.
+	AddTaskByFunc(cronName string, spec string, fun func(), taskName string, option ...cron.Option) (cron.EntryID, error)
+
 	// Stop all cron jobs
 	Close()
 }

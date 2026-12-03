@@ -45,7 +45,10 @@ func main() {
 	signedurl.MustLoadKey()
 	initialize.Firebase()
 	global.GVA_DB = initialize.Gorm() // Initialize MySQL for Tayara project
-	initialize.Timer()                // Initialize cron
+	initialize.Timer()                // Initialize cron (global.GVA_Timer)
+	// Cron shutdown is part of the same wiring: stop the scheduler before the DB connection closes
+	// so in-flight sweeps finish against a live database.
+	defer initialize.ShutdownTimer()
 	utils.Init()
 	initialize.Redis()
 	initialize.Support() // Kafka transport + SSE fanout (non-fatal; boot continues without a broker)

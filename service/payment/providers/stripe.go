@@ -40,3 +40,9 @@ func (StripeProvider) Capture(ctx context.Context, intentID string, amount *int6
 func (StripeProvider) Refund(ctx context.Context, intentID string, amount *int64, reason string) (string, error) {
 	return stripe.RefundPaymentIntent(intentID, amount, reason)
 }
+
+// Void cancels an uncaptured PaymentIntent (the hold is released immediately).
+func (StripeProvider) Void(ctx context.Context, intentID string, reason string) error {
+	_, err := stripe.CancelPaymentIntent(intentID, reason)
+	return err
+}

@@ -11,9 +11,9 @@ import (
 	"gorm.io/gorm"
 )
 
-// slaHours reads a runtime System Setting (seeded in Phase 0) and falls back to a sane default.
+// settingValue reads a runtime System Setting (seeded in Phase 0) and falls back to a sane default.
 // Keys live in base_system_setting; never hardcode business numbers.
-func slaHours(key string, fallback int) int {
+func settingValue(key, fallback string) string {
 	if global.GVA_DB == nil {
 		return fallback
 	}
@@ -21,7 +21,15 @@ func slaHours(key string, fallback int) int {
 	if err := global.GVA_DB.Where("`key` = ? AND is_active = ?", key, true).First(&s).Error; err != nil {
 		return fallback
 	}
-	v, err := strconv.Atoi(s.Value)
+	if s.Value == "" {
+		return fallback
+	}
+	return s.Value
+}
+
+// slaHours reads an integer System Setting with a fallback.
+func slaHours(key string, fallback int) int {
+	v, err := strconv.Atoi(settingValue(key, strconv.Itoa(fallback)))
 	if err != nil || v <= 0 {
 		return fallback
 	}
@@ -41,6 +49,16 @@ func startSLAFor(tx *gorm.DB, bookingID uint, status string) error {
 		slaType = constants.SLATypeUserPayment
 		key = "user_payment_hours"
 		hours = slaHours(key, 2)
+	case constants.BookingStatusKycPending:
+		// a booking stuck in KYC auto-cancels after cancellation.auto_cancel_kyc_pending_hours
+		slaType = constants.SLATypeKYC
+		key = "auto_cancel_kyc_pending_hours"
+		hours = slaHours(key, 48)
+	case constants.BookingStatusDocsPending, constants.BookingStatusDocsPendingCorrection:
+		// documents that are never submitted (or never corrected) use the same window
+		slaType = constants.SLATypeDocs
+		key = "auto_cancel_kyc_pending_hours"
+		hours = slaHours(key, 48)
 	default:
 		return nil // no timer needed in this state
 	}

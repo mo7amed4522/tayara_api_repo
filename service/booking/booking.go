@@ -573,6 +573,12 @@ func (b *BookingServices) ProcessOverdueSLA() error {
 		case constants.SLATypeUserPayment:
 			toStatus = constants.BookingStatusPriceExpired
 			note = "payment window expired"
+		case constants.SLATypeKYC:
+			toStatus = constants.BookingStatusCancelled
+			note = "KYC not completed within the auto-cancel window"
+		case constants.SLATypeDocs:
+			toStatus = constants.BookingStatusCancelled
+			note = "documents not completed within the auto-cancel window"
 		}
 		// guard against re-entry: skip if already terminal
 		var bk booking.Booking

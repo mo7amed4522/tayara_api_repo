@@ -15,6 +15,7 @@ type Notification struct {
 	Title            string `json:"title" form:"title" gorm:"size:191;comment:Title"`
 	Body             string `json:"body" form:"body" gorm:"size:500;comment:Body"`
 	ImageURL         string `json:"imageUrl" form:"imageUrl" gorm:"size:1024;comment:Notification image URL"`
+	Attempts         int    `json:"attempts" form:"attempts" gorm:"default:0;comment:Delivery attempts"`
 	global.GVA_MODEL
 }
 

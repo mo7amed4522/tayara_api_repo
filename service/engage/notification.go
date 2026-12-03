@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/mo7amed4522/tayara_api/constants"
 	"github.com/mo7amed4522/tayara_api/global"
@@ -223,6 +224,85 @@ func recipientEmail(rec *engage.Notification) string {
 	}
 	_ = global.GVA_DB.Table("bx_user_profile").Select("email").Where("id = ?", rec.RecipientID).Scan(&profile).Error
 	return profile.Email
+}
+
+// NotificationMaxDeliveryAttempts is the attempt cap for the retry sweep: after this many failed
+// deliveries the row is marked failed and left for an admin instead of being retried forever.
+const NotificationMaxDeliveryAttempts = 5
+
+// RetryPending is the cron entry point for notification delivery: it re-attempts rows still
+// pending (including rows whose inline delivery was deferred because FCM/push was unavailable).
+// Rows on a channel whose provider is disabled are skipped and stay pending — no attempt is
+// burned, so enabling the provider later lets the backlog drain. Returns the delivered count.
+func (n NotificationServices) RetryPending() (int, error) {
+	if global.GVA_DB == nil {
+		return 0, errors.New("db not init")
+	}
+	cutoff := time.Now().Add(-time.Minute) // give the inline emitter a chance first
+	var rows []engage.Notification
+	if err := global.GVA_DB.Where("status = ? AND attempts < ? AND created_at <= ?",
+		constants.NotificationStatusPending, NotificationMaxDeliveryAttempts, cutoff).
+		Order("id asc").Limit(200).Find(&rows).Error; err != nil {
+		return 0, err
+	}
+	delivered := 0
+	for i := range rows {
+		rec := &rows[i]
+		if !channelEnabled(rec.Channel) {
+			continue // provider disabled: skip without burning an attempt
+		}
+		err := n.deliver(rec)
+		attempts := rec.Attempts + 1
+		updates := map[string]interface{}{"attempts": attempts}
+		switch {
+		case err == nil:
+			updates["status"] = constants.NotificationStatusSent
+			delivered++
+		case errors.Is(err, errNotificationDeliveryDeferred):
+			continue // nothing attempted; leave it pending
+		case attempts >= NotificationMaxDeliveryAttempts:
+			updates["status"] = constants.NotificationStatusFailed
+		}
+		_ = global.GVA_DB.Model(&engage.Notification{}).Where("id = ?", rec.ID).Updates(updates).Error
+	}
+	return delivered, nil
+}
+
+// DeliverByID delivers a recorded (pending) notification and records the outcome. Used by jobs
+// that persist the row first (idempotent Record) and then hand delivery to this sweep path.
+func (n NotificationServices) DeliverByID(id uint) error {
+	if global.GVA_DB == nil {
+		return errors.New("db not init")
+	}
+	var rec engage.Notification
+	if err := global.GVA_DB.First(&rec, id).Error; err != nil {
+		return errors.New("notification not found")
+	}
+	if !channelEnabled(rec.Channel) {
+		return nil
+	}
+	err := n.deliver(&rec)
+	attempts := rec.Attempts + 1
+	updates := map[string]interface{}{"attempts": attempts}
+	if err == nil && !errors.Is(err, errNotificationDeliveryDeferred) {
+		updates["status"] = constants.NotificationStatusSent
+	} else if err != nil && !errors.Is(err, errNotificationDeliveryDeferred) && attempts >= NotificationMaxDeliveryAttempts {
+		updates["status"] = constants.NotificationStatusFailed
+	}
+	_ = global.GVA_DB.Model(&engage.Notification{}).Where("id = ?", rec.ID).Updates(updates).Error
+	return err
+}
+
+// channelEnabled reports whether the provider for a channel is configured on this deployment.
+func channelEnabled(channel string) bool {
+	switch channel {
+	case constants.NotifChannelEmail:
+		return (dispatch.SmtpSender{}).Enabled()
+	case constants.NotifChannelPush:
+		return (dispatch.FcmSender{}).Enabled()
+	default:
+		return true
+	}
 }
 
 // Resend re-emits an existing notification by id (marks it pending/sent again).
