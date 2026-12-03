@@ -67,6 +67,7 @@ const (
 	NotifEventPayout           = "payout"
 	NotifEventRefund           = "refund"
 	NotifEventWelcome          = "welcome"
+	NotifEventDocExpiring      = "doc_expiring"
 )
 
 // Notification recipient type
@@ -86,6 +87,8 @@ const (
 const (
 	SLATypeAgentResponse = "agent_response" // agent must respond to a request within SLA hours
 	SLATypeUserPayment   = "user_payment"   // user must pay within the pay window after price confirmation
+	SLATypeKYC           = "kyc_pending"    // booking stuck awaiting KYC beyond cancellation.auto_cancel_kyc_pending_hours
+	SLATypeDocs          = "docs_pending"   // booking stuck awaiting/correcting documents beyond the same window
 )
 
 // SLA auto-action taken on breach
@@ -130,6 +133,7 @@ const (
 	PaymentLifecyclePartiallyRefunded = "partially_refunded"
 	PaymentLifecycleRefunded          = "refunded"
 	PaymentLifecycleFailed            = "failed"
+	PaymentLifecycleCancelled         = "cancelled" // authorization voided before capture (hold expired)
 )
 
 // Payment lifecycle event types recorded in the Mongo ledger.
@@ -139,6 +143,7 @@ const (
 	PaymentEventCaptured   = "captured"
 	PaymentEventRefunded   = "refunded"
 	PaymentEventFailed     = "failed"
+	PaymentEventCancelled  = "cancelled"
 )
 
 // Coupon lifecycle statuses (display-scope MVP).

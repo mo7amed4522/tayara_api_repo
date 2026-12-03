@@ -324,7 +324,6 @@ func seedSystemSettings(db *gorm.DB) error {
 		systemSetting("booking", "min_notice_hours", "24", "Minimum lead time to book (hours)"),
 		systemSetting("booking", "max_future_days", "365", "Max days ahead a booking can be made"),
 		systemSetting("booking", "allow_multiple_agents_quote", "true", "Allow multiple agents to quote one request"),
-		systemSetting("booking", "quote_expiry_minutes", "60", "Quote validity window (minutes)"),
 		systemSetting("booking", "max_passengers_per_booking", "20", "Max passengers per single booking"),
 		systemSetting("booking", "require_kyc_to_book", "true", "User must complete KYC to book"),
 

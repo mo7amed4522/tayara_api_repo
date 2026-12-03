@@ -36,10 +36,12 @@ type Server struct {
 	Cors CORS `mapstructure:"cors" json:"cors" yaml:"cors"`
 
 	// Task configuration
-	Task   Task  `mapstructure:"task" json:"task" yaml:"task"`
-	Merch1 Merch `mapstructure:"merch1" json:"merch1" yaml:"merch1"`
-	Merch2 Merch `mapstructure:"merch2" json:"merch2" yaml:"merch2"`
-	Merch3 Merch `mapstructure:"merch3" json:"merch3" yaml:"merch3"`
+	Task Task `mapstructure:"task" json:"task" yaml:"task"`
+	// Cron scheduler: table cleanup + the recurring business tasks (see config/timer.go)
+	Timer  TimerConfig `mapstructure:"Timer" json:"Timer" yaml:"Timer"`
+	Merch1 Merch       `mapstructure:"merch1" json:"merch1" yaml:"merch1"`
+	Merch2 Merch       `mapstructure:"merch2" json:"merch2" yaml:"merch2"`
+	Merch3 Merch       `mapstructure:"merch3" json:"merch3" yaml:"merch3"`
 
 	OrderPay OrderPay `mapstructure:"orderPay" json:"orderPay" yaml:"orderPay"`
 	Stripe   Stripe   `mapstructure:"stripe" json:"stripe" yaml:"stripe"`

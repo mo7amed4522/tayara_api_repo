@@ -245,17 +245,71 @@ payment:
 excel:
     dir: ./resource/excel                 # Directory for Excel files
 
-# timer task db clear table
+# Cron scheduler (GVA cron via global.GVA_Timer). This is the ONLY scheduler: initialize.Timer()
+# registers the enabled task.* functions from here; there are no time.Ticker goroutines.
+# jobs[].enabled is the single source of truth for the scheduler AND the admin job registry
+# (GET /sysAdminProfile/jobs). Edit + restart to add/disable a task.
 Timer:
-    start: true                           # Enable timer
-    spec: "@daily"                        # Cron expression (daily)
-    detail:
+    start: true                           # Enable the cron scheduler
+    spec: "@daily"                        # Spec for the table-cleanup task
+    detail:                               # Table cleanup (task.ClearTable)
         - tableName: logs                 # Table to clean
           compareField: created_at        # Field to compare
           interval: 30                    # Keep records for 30 days
         - tableName: sessions             # Table to clean
           compareField: updated_at        # Field to compare
           interval: 7                     # Keep records for 7 days
+    jobs:
+        - name: booking_sla               # task/booking_sla.go -> ProcessOverdueSLA
+          spec: "@every 1m"
+          enabled: true
+          run-on-boot: true               # drain breached SLAs after a restart
+        - name: hold_release              # task/hold_release.go -> ReleaseExpiredHolds
+          spec: "@every 1m"
+          enabled: true
+          run-on-boot: true
+        - name: offer_expiry              # task/offer_expiry.go -> ExpireOffers
+          spec: "@every 1m"
+          enabled: true
+        - name: support_presence          # task/support_presence.go -> SweepExpired
+          spec: "@every 30s"
+          enabled: true
+        - name: support_last_seen         # task/support_last_seen.go -> Flush
+          spec: "@every 1m"
+          enabled: true
+        - name: support_attachments       # task/support_attachments.go -> OrphanCleanup
+          spec: "@every 1m"
+          enabled: true
+        - name: support_outbox            # task/support_outbox.go -> Sweep
+          spec: "@every 1m"
+          enabled: true
+        - name: support_push_retry        # task/support_push_retry.go -> RetryFailed (needs support.push.enabled)
+          spec: "@every 2m"
+          enabled: true
+        - name: recommendation_refresh    # task/recommendation_refresh.go -> GenerateDue
+          spec: "@every 10m"
+          enabled: true
+        - name: ad_scheduler              # task/ad_scheduler.go -> RunScheduler
+          spec: "@every 1m"
+          enabled: true
+        - name: doc_expiry_warning        # task/doc_expiry_warning.go -> WarnExpiringDocuments
+          spec: "@daily"
+          enabled: true
+        - name: payout_prepare            # task/payout_prepare.go -> PreparePayouts (payout.payout_schedule)
+          spec: "@weekly"
+          enabled: true
+        - name: payment_settlement        # task/payment_settlement.go -> void expired auth / capture completed
+          spec: "@every 10m"
+          enabled: true
+        - name: notification_retry        # task/notification_retry.go -> RetryPending
+          spec: "@every 3m"
+          enabled: true
+        - name: refund_reconcile          # task/refund_reconcile.go -> ReconcileRefunds
+          spec: "@every 15m"
+          enabled: true
+        - name: bloom_rebuild             # task/bloom_rebuild.go -> booking-code filter rebuild
+          spec: "@hourly"
+          enabled: true
 
 # Cross-domain (CORS) configuration
 cors:

@@ -1,41 +1,43 @@
 package system
 
-// ScheduledJob is a read-only view of a recurring background job the platform runs.
-// It mirrors the timers wired in initialize/timer.go so an admin can see what runs and when.
+import (
+	taskCatalog "github.com/mo7amed4522/tayara_api/task/catalog"
+)
+
+// ScheduledJob is a read-only view of a recurring background job. The list is generated from
+// task/catalog, the same list initialize.Timer() registers from, so the admin view can never
+// drift from what the scheduler actually runs.
 type ScheduledJob struct {
-	Name       string `json:"name"`       // job name
-	Schedule   string `json:"schedule"`   // cadence description
-	Enabled    bool   `json:"enabled"`    // always true while the server runs the ticker
-	AutoAction string `json:"autoAction"` // what a breach/trigger does
+	Name       string  `json:"name"`       // human name
+	Key        string  `json:"key"`        // stable task key (Timer.jobs[].name)
+	Schedule   string  `json:"schedule"`   // cron spec from config.yaml
+	Enabled    bool    `json:"enabled"`    // config enabled AND feature gate open AND DB available
+	AutoAction string  `json:"autoAction"` // what the task does
+	LastRun    *string `json:"lastRun"`    // last completion in this process (null if never run here)
+	LastError  string  `json:"lastError"`  // last error in this process ("" when the last run passed)
 }
 
-// JobRegistry returns the platform's scheduled jobs (cron-registry view). This is the single
-// place that documents the recurring timers; the actual scheduling lives in initialize/timer.go.
+// JobRegistry returns every task in task/: name, cron cadence and the *config-driven* enabled
+// flag (never hardcoded), plus the in-process last-run / last-error of each task.
 func (sysConfigService SystemConfigService) JobRegistry() []ScheduledJob {
-	return []ScheduledJob{
-		{
-			Name:       "Booking SLA watchdog",
-			Schedule:   "every 1 minute",
-			Enabled:    true,
-			AutoAction: "auto-cancel / offer-expiry / reminder on breached agent-response or user-payment SLA",
-		},
-		{
-			Name:       "Reservation hold release",
-			Schedule:   "every 1 minute",
-			Enabled:    true,
-			AutoAction: "move awaiting-payment bookings past their hold window to price_expired",
-		},
-		{
-			Name:       "Recommendation engine",
-			Schedule:   "every 10 minutes (per-placement RefreshCron gate)",
-			Enabled:    true,
-			AutoAction: "rebuild approved recommendations from DB candidates via the LLM, rules fallback on failure",
-		},
-		{
-			Name:       "Ad creative scheduler",
-			Schedule:   "every 1 minute",
-			Enabled:    true,
-			AutoAction: "flip scheduled -> active at start and active -> expired at end",
-		},
+	last := taskCatalog.LastRuns()
+	out := make([]ScheduledJob, 0, len(taskCatalog.Jobs()))
+	for _, job := range taskCatalog.Jobs() {
+		row := ScheduledJob{
+			Name:       job.Name,
+			Key:        job.Key,
+			Schedule:   job.Spec,
+			Enabled:    job.Active(),
+			AutoAction: job.Description,
+		}
+		if st, ok := last[job.Key]; ok {
+			if st.LastRun != nil {
+				v := st.LastRun.Format("2006-01-02 15:04:05")
+				row.LastRun = &v
+			}
+			row.LastError = st.LastError
+		}
+		out = append(out, row)
 	}
+	return out
 }

@@ -15,7 +15,8 @@ type Refund struct {
 	Amount               int64      `json:"amount" form:"amount" gorm:"default:0;comment:Refund amount, minor units"`
 	Reason               string     `json:"reason" form:"reason" gorm:"size:1000;comment:Reason"`
 	ProviderRefundID     string     `json:"providerRefundId" form:"providerRefundId" gorm:"size:128;comment:Provider refund ID"`
-	Status               string     `json:"status" form:"status" gorm:"size:32;index;default:pending;comment:pending|succeeded|failed"`
+	Status               string     `json:"status" form:"status" gorm:"size:32;index;default:pending;comment:pending|refunded|failed"`
+	Attempts             int        `json:"attempts" form:"attempts" gorm:"default:0;comment:Reconciliation attempts"`
 	InitiatedBy          *uint      `json:"initiatedBy" form:"initiatedBy" gorm:"index;comment:Initiating admin ID"`
 	InitiatedAt          *time.Time `json:"initiatedAt" form:"initiatedAt" gorm:"comment:Initiated at"`
 	global.GVA_MODEL
