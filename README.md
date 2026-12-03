@@ -57,6 +57,10 @@ platform fee is `stripe.fee-bps`. Business defaults (SLA hours, hold hours, payo
 
 MySQL, Redis, and MongoDB connection settings are all under `config.yaml` (`mysql`, `redis`, `mongo`).
 
+Machine-specific settings can go in the Git-ignored `config.local.yaml`, which overrides
+matching values in `config.yaml`. Set `security.aes-key` there to a unique 32-byte AES-256
+key for local development; production can provide the same key through `AES_KEY`.
+
 ### Release configuration (host & domain)
 
 Production ships with **two** ready-made configs. The app always listens on `:8888` on all

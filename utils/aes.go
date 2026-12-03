@@ -11,20 +11,22 @@ import (
 )
 
 // AesKey is the AES-256 key used by EncryptAES and DecryptAES. It is populated from
-// the AES_KEY environment variable by MustLoadAESKey during boot. There is
-// deliberately no built-in fallback: a missing or malformed AES_KEY stops the
-// process at startup instead of silently encrypting with a placeholder key.
+// AES_KEY or the local security.aes-key config setting during boot. There is
+// deliberately no built-in fallback: a missing or malformed key stops the process.
 var AesKey []byte
 
-// MustLoadAESKey reads AES_KEY and populates AesKey. It panics when the variable is
-// missing or not exactly 32 bytes, so a misconfigured deployment fails closed at boot.
-func MustLoadAESKey() {
+// MustLoadAESKey populates AesKey from AES_KEY, falling back to the provided config
+// value. It panics when the key is missing or not exactly 32 bytes.
+func MustLoadAESKey(configuredKey string) {
 	raw := os.Getenv("AES_KEY")
 	if raw == "" {
-		panic("utils: AES_KEY is not set; refusing to start (AES-256 requires exactly 32 bytes)")
+		raw = configuredKey
+	}
+	if raw == "" {
+		panic("utils: AES key is not configured; set AES_KEY or security.aes-key (AES-256 requires exactly 32 bytes)")
 	}
 	if len(raw) != 32 {
-		panic(fmt.Sprintf("utils: AES_KEY must be exactly 32 bytes for AES-256, got %d bytes", len(raw)))
+		panic(fmt.Sprintf("utils: AES key must be exactly 32 bytes for AES-256, got %d bytes", len(raw)))
 	}
 	AesKey = []byte(raw)
 }

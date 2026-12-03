@@ -4,7 +4,8 @@
 # Starts, in order, whatever is not already listening:
 #   1. MySQL   (local tarball install, mysqld on :3306)
 #   2. Redis   (local install, redis-server on :6379)
-#   3. Kafka   (local install, broker on :9092) + the four support topics
+#   3. MongoDB (brew service, mongod on :27017)
+#   4. Kafka   (local install, broker on :9092) + the four support topics
 # then runs the API with `go run main.go` (HTTP on :8888).
 #
 # Every service is skipped when its port is already open, so re-running is safe.
@@ -14,7 +15,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-CONFIG_FILE="config.yaml"
+export CONFIG_FILE="config.local.yaml"
 LOG_DIR="log"
 mkdir -p "$LOG_DIR"
 
@@ -82,8 +83,11 @@ MYSQL_SOCKET="${MYSQL_SOCKET:-/tmp/mysql.sock}"
 REDIS_HOME="${REDIS_HOME:-/Volumes/Untitled/redis}"
 REDIS_CONF="${REDIS_CONF:-$REDIS_HOME/redis-7.4.6/redis.conf}"
 KAFKA_HOME="${KAFKA_HOME:-}"
+# MongoDB is managed by Homebrew; only the service name is needed.
+MONGO_SERVICE="${MONGO_SERVICE:-mongodb-community@9.0}"
+MONGO_PORT="${MONGO_PORT:-27017}"
 
-echo "local bootstrap → mysql:$MYSQL_PORT | redis:$REDIS_PORT | kafka:9092 | api:8888"
+echo "local bootstrap → mysql:$MYSQL_PORT | redis:$REDIS_PORT | mongo:$MONGO_PORT | kafka:9092 | api:8888"
 
 # ----------------------------------------------------------------- MySQL -----
 if port_open "$MYSQL_PORT"; then
@@ -110,6 +114,20 @@ else
     ROOT_DIR=$(pwd -P)
     ( cd "$REDIS_HOME" && spawn "$ROOT_DIR/$LOG_DIR/redis.log" ./bin/redis-server "$REDIS_CONF" )
     wait_port "$REDIS_PORT" "Redis" 45 || die "Redis did not open :$REDIS_PORT — check $LOG_DIR/redis.log"
+fi
+
+# ---------------------------------------------------------------- MongoDB -----
+if port_open "$MONGO_PORT"; then
+    echo "→ MongoDB already running on :$MONGO_PORT"
+else
+    if ! command -v brew >/dev/null 2>&1; then
+        die "MongoDB is not running on :$MONGO_PORT and brew was not found; start it manually"
+    fi
+    echo "→ starting MongoDB via brew services ($MONGO_SERVICE)"
+    brew services start "$MONGO_SERVICE" >/dev/null 2>&1 || \
+        die "brew services start $MONGO_SERVICE failed — check: brew services info $MONGO_SERVICE"
+    wait_port "$MONGO_PORT" "MongoDB" 60 || \
+        die "MongoDB did not open :$MONGO_PORT — check: brew services info $MONGO_SERVICE"
 fi
 
 # ----------------------------------------------------------------- Kafka -----
