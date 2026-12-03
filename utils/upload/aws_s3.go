@@ -34,28 +34,21 @@ func (a *AwsS3) UploadFile(file *multipart.FileHeader) (string, string, error) {
 func (a *AwsS3) UploadFileWithPath(file *multipart.FileHeader, customPath string) (string, string, error) {
 	session := newSession()
 	uploader := s3manager.NewUploader(session)
-
-	// Clean the filename to remove spaces and special characters
 	cleanFilename := sanitizeFilename(file.Filename)
 	fileKey := fmt.Sprintf("%d_%s", time.Now().Unix(), cleanFilename)
-
-	// Determine the path to use
 	var pathPrefix string
 	if customPath != "" {
 		pathPrefix = customPath
 	} else {
 		pathPrefix = global.GVA_CONFIG.AwsS3.PathPrefix
 	}
-
 	filename := pathPrefix + "/" + fileKey
-
 	f, openError := file.Open()
 	if openError != nil {
 		global.GVA_LOG.Error("function file.Open() failed", zap.Any("err", openError.Error()))
 		return "", "", errors.New("function file.Open() failed, err:" + openError.Error())
 	}
 	defer f.Close() // Create file defer Close
-
 	_, err := uploader.Upload(&s3manager.UploadInput{
 		Bucket: aws.String(global.GVA_CONFIG.AwsS3.Bucket),
 		Key:    aws.String(filename),
@@ -65,24 +58,16 @@ func (a *AwsS3) UploadFileWithPath(file *multipart.FileHeader, customPath string
 		global.GVA_LOG.Error("function uploader.Upload() failed", zap.Any("err", err.Error()))
 		return "", "", err
 	}
-
 	return global.GVA_CONFIG.AwsS3.BaseURL + "/" + filename, fileKey, nil
 }
 
 // sanitizeFilename cleans the filename by removing/replacing problematic characters
 func sanitizeFilename(filename string) string {
-	// Get file extension
 	ext := filepath.Ext(filename)
 	name := strings.TrimSuffix(filename, ext)
-
-	// Replace spaces with underscores
 	name = strings.ReplaceAll(name, " ", "_")
-
-	// Remove or replace other problematic characters
 	reg := regexp.MustCompile(`[^a-zA-Z0-9._-]`)
 	name = reg.ReplaceAllString(name, "")
-
-	// Ensure the name is not empty
 	if name == "" {
 		name = "file"
 	}
@@ -102,7 +87,6 @@ func (*AwsS3) DeleteFile(key string) error {
 	svc := s3.New(session)
 	filename := global.GVA_CONFIG.AwsS3.PathPrefix + "/" + key
 	bucket := global.GVA_CONFIG.AwsS3.Bucket
-
 	_, err := svc.DeleteObject(&s3.DeleteObjectInput{
 		Bucket: aws.String(bucket),
 		Key:    aws.String(filename),
@@ -111,7 +95,6 @@ func (*AwsS3) DeleteFile(key string) error {
 		global.GVA_LOG.Error("function svc.DeleteObject() failed", zap.Any("err", err.Error()))
 		return errors.New("function svc.DeleteObject() failed, err:" + err.Error())
 	}
-
 	_ = svc.WaitUntilObjectNotExists(&s3.HeadObjectInput{
 		Bucket: aws.String(bucket),
 		Key:    aws.String(filename),

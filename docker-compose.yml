@@ -49,8 +49,6 @@ services:
       timeout: 3s
       retries: 10
 
-  # Kafka-compatible broker (Redpanda, single node, KRaft — no ZooKeeper).
-  # Kafka API on localhost:9092, admin API on localhost:9644.
   redpanda:
     image: redpandadata/redpanda:latest
     container_name: tayara-redpanda
@@ -137,7 +135,6 @@ services:
       redis:
         condition: service_healthy
     environment:
-      # auto-registers the backend 'redis' as a connection named 'default'
       REDIS_HOSTS: default:redis:6379
     ports:
       - "${REDIS_GUI_PORT:-8081}:8081"
@@ -155,7 +152,6 @@ services:
       ME_CONFIG_MONGODB_ENABLE_ADMIN: "true"
       ME_CONFIG_MONGODB_ADMINUSERNAME: ${MONGO_USER:-admin}
       ME_CONFIG_MONGODB_ADMINPASSWORD: ${MONGO_PASSWORD:-tayara_2026}
-      # GUI login (mongo-express basic auth)
       ME_CONFIG_BASICAUTH_USERNAME: ${MONGO_GUI_USER:-admin}
       ME_CONFIG_BASICAUTH_PASSWORD: ${MONGO_GUI_PASSWORD:-tayara_2026}
     ports:
@@ -179,14 +175,10 @@ services:
       redpanda:
         condition: service_healthy
     environment:
-      # Real Kafka broker for support chat. The config reader expands ${KAFKA_BROKERS}
-      # so the container resolves the compose service name, not localhost.
       KAFKA_ENABLED: "true"
       KAFKA_BROKERS: ${KAFKA_BROKERS:-redpanda:29092}
       REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
       INSTANCE_ID: ${INSTANCE_ID:-tayara-app}
-      # The config reader expands ${...} references (core/viper.go + expandEnv), so these
-      # inject Stripe / BNPL secrets from the host without baking them into the image.
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}

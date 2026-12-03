@@ -16,28 +16,22 @@ import (
 const (
 	// AccountAuditActorSuperAdminKey is the synthetic actor for the shared super-admin key.
 	// The key itself is never stored; the row carries a truncated SHA-256 of it instead.
-	AccountAuditActorSuperAdminKey = "system:super-admin-key"
-
+	AccountAuditActorSuperAdminKey            = "system:super-admin-key"
 	AccountAuditTargetSystemAdmin             = "system_admin"
 	AccountAuditTargetAgent                   = "agent"
 	AccountAuditTargetCustomer                = "customer"
 	AccountAuditActionAdminRegistrationCreate = "admin.registration.create"
-
-	// PH1-13: self-service password changes, one action per domain.
-	AccountAuditActionAdminPasswordChange    = "admin.password.change"
-	AccountAuditActionAgentPasswordChange    = "agent.password.change"
-	AccountAuditActionCustomerPasswordChange = "customer.password.change"
-
-	AccountAuditOutcomeSuccess = "success"
-	AccountAuditOutcomeFailure = "failure"
-
-	AccountAuditReasonRateLimited = "rate_limited"
-	AccountAuditReasonInvalidKey  = "invalid_super_admin_key"
-	AccountAuditReasonValidation  = "validation_failed"
-	AccountAuditReasonDBError     = "db_error"
-
-	AccountAuditReasonInvalidOldPassword = "invalid_old_password"
-	AccountAuditReasonRevokeFailed       = "revoke_failed"
+	AccountAuditActionAdminPasswordChange     = "admin.password.change"
+	AccountAuditActionAgentPasswordChange     = "agent.password.change"
+	AccountAuditActionCustomerPasswordChange  = "customer.password.change"
+	AccountAuditOutcomeSuccess                = "success"
+	AccountAuditOutcomeFailure                = "failure"
+	AccountAuditReasonRateLimited             = "rate_limited"
+	AccountAuditReasonInvalidKey              = "invalid_super_admin_key"
+	AccountAuditReasonValidation              = "validation_failed"
+	AccountAuditReasonDBError                 = "db_error"
+	AccountAuditReasonInvalidOldPassword      = "invalid_old_password"
+	AccountAuditReasonRevokeFailed            = "revoke_failed"
 )
 
 // AccountAuditEvent is one audit row to append.

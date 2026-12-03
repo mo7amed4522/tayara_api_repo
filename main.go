@@ -50,17 +50,12 @@ func main() {
 	if global.GVA_DB != nil {
 		initialize.RegisterTables() // Initialize tables
 		initialize.InitializeData() // Initialize data
-		// Close database connection before program ends
-		db, _ := global.GVA_DB.DB()
-		defer db.Close()
+		db, _ := global.GVA_DB.DB() // Close database connection (defer close)
+		defer db.Close()            // Close database connection (defer close)
 	}
 	core.RunWindowsServer()
 }
 
-// validateJWTSigningKey rejects weak/known-default JWT signing keys outside local dev.
-// It covers all three token families: the admin key plus the customer and agent keys
-// introduced by PH1-2. An unset per-domain key would silently fall back to an empty
-// HMAC secret, so it must stop the boot outside local dev.
 func validateJWTSigningKey() error {
 	keys := []struct {
 		name  string

@@ -44,10 +44,6 @@ func Viper(path ...string) *viper.Viper {
 	v.SetConfigFile(config)
 	v.SetConfigType("yaml")
 	localConfig := "config.local.yaml"
-
-	// Read the raw file and expand ${VAR}/${VAR:-default} from the environment before
-	// unmarshalling, so secrets can be injected via env vars without committing them.
-	// The ignored local overlay is merged afterward for machine-specific settings.
 	if err := readConfigFiles(v, config, localConfig); err != nil {
 		panic(fmt.Errorf("Fatal error config file: %s \n", err))
 	}
@@ -66,8 +62,6 @@ func Viper(path ...string) *viper.Viper {
 	if err := v.Unmarshal(&global.GVA_CONFIG); err != nil {
 		panic(err)
 	}
-
-	// root adaptability, find the corresponding migration location based on the root location, ensure the root path is valid
 	global.GVA_CONFIG.AutoCode.Root, _ = filepath.Abs("..")
 	return v
 }

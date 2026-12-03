@@ -42,10 +42,8 @@ type DxAgentProfile struct {
 	RejectedReason        string     `json:"rejectedReason" form:"rejectedReason" gorm:"size:500;comment:Rejection reason"`
 	ApprovedAt            *time.Time `json:"approvedAt" form:"approvedAt" gorm:"comment:Approved at"`
 	LastLoginAt           *time.Time `json:"lastLoginAt" form:"lastLoginAt" gorm:"comment:Last login at"`
-	// SessionEpoch counts session revocations (PH1-9); a token minted under an older epoch is
-	// rejected by every guard. PasswordChangedAt records when (audit only).
-	SessionEpoch      uint       `json:"-" gorm:"default:0;comment:Incremented on every session revocation"`
-	PasswordChangedAt *time.Time `json:"-" gorm:"comment:Last session revocation"`
+	SessionEpoch          uint       `json:"-" gorm:"default:0;comment:Incremented on every session revocation"`
+	PasswordChangedAt     *time.Time `json:"-" gorm:"comment:Last session revocation"`
 	global.GVA_MODEL
 }
 

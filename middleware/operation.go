@@ -64,10 +64,10 @@ func OperationRecord() gin.HandlerFunc {
 
 		// When uploading files, the middleware log is truncated
 		if strings.Contains(c.GetHeader("Content-Type"), "multipart/form-data") {
-			record.Body = "[文件]"
+			record.Body = "[document]"
 		} else {
 			if len(body) > bufferSize {
-				record.Body = "[超出记录长度]"
+				record.Body = "[Exceeds record length]"
 			} else {
 				record.Body = string(body)
 			}

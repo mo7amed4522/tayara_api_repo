@@ -10,9 +10,6 @@ import (
 	"github.com/mo7amed4522/tayara_api/model/system/request"
 )
 
-// Token audiences. Each guard validates the audience it expects, so a token
-// minted for one actor domain is rejected at another domain's routes even if the
-// per-domain signing keys were ever misconfigured to be identical.
 const (
 	AudienceAdmin    = "GVA"      // S-token: platform admin (sys_admin_profile)
 	AudienceAgent    = "AgentAPI" // A-token: travel agent (dx_agent_profile)
@@ -21,9 +18,7 @@ const (
 
 type JWT struct {
 	SigningKey []byte
-	// Audience is the aud claim this parser accepts and this minter stamps.
-	// An empty value falls back to AudienceAdmin.
-	Audience string
+	Audience   string
 }
 
 var (
@@ -42,7 +37,6 @@ func NewJWT() *JWT {
 }
 
 // NewAgentJWT returns the agent parser-minter (A-token). It uses its own signing
-// key and audience, so it cannot verify a customer or admin token.
 func NewAgentJWT() *JWT {
 	return &JWT{
 		SigningKey: []byte(global.GVA_CONFIG.JWT.AgentSigningKey),
@@ -51,7 +45,6 @@ func NewAgentJWT() *JWT {
 }
 
 // NewCustomerJWT returns the customer parser-minter (X-token). It uses its own
-// signing key and audience, so it cannot verify an agent or admin token.
 func NewCustomerJWT() *JWT {
 	return &JWT{
 		SigningKey: []byte(global.GVA_CONFIG.JWT.CustomerSigningKey),
@@ -60,7 +53,6 @@ func NewCustomerJWT() *JWT {
 }
 
 // audience returns the aud value to stamp, defaulting to the admin audience so a
-// zero-value JWT keeps the pre-split behaviour of the system domain.
 func (j *JWT) audience() string {
 	if j.Audience == "" {
 		return AudienceAdmin
@@ -69,9 +61,6 @@ func (j *JWT) audience() string {
 }
 
 // validateClaims enforces the expected audience and issuer after the signature has
-// been verified. The pinned golang-jwt version predates jwt.WithAudience /
-// jwt.WithIssuer, so the checks are explicit: a missing aud claim, a mismatched
-// audience or a mismatched issuer is a hard reject.
 func (j *JWT) validateClaims(claims *request.CustomClaims) error {
 	want := j.audience()
 	matched := false
@@ -124,9 +113,6 @@ func (j *JWT) CreateTokenByOldToken(oldToken string, claims request.CustomClaims
 // Parse token
 func (j *JWT) ParseToken(tokenString string) (*request.CustomClaims, error) {
 	token, err := jwt.ParseWithClaims(tokenString, &request.CustomClaims{}, func(token *jwt.Token) (i interface{}, e error) {
-		// Pin the algorithm: only accept HMAC-SHA256. Rejecting any other `alg`
-		// (e.g. RS256/ES256 used to attack an HS256 key, or none) prevents
-		// algorithm-confusion forgery.
 		if token.Method != jwt.SigningMethodHS256 {
 			return nil, TokenInvalid
 		}
@@ -144,8 +130,6 @@ func (j *JWT) ParseToken(tokenString string) (*request.CustomClaims, error) {
 				return nil, TokenInvalid
 			}
 		}
-		// Validation-option failures (wrong audience, wrong issuer, wrong method)
-		// are not *jwt.ValidationError; they must still be a hard reject.
 		return nil, TokenInvalid
 	}
 	if token != nil {

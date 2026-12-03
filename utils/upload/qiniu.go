@@ -33,7 +33,6 @@ func (*Qiniu) UploadFileWithPath(file *multipart.FileHeader, customPath string) 
 	upToken := putPolicy.UploadToken(mac)
 	cfg := storage.Config{UseHTTPS: global.GVA_CONFIG.Qiniu.UseHTTPS, UseCdnDomains: global.GVA_CONFIG.Qiniu.UseCdnDomains}
 	formUploader := storage.NewFormUploader(&cfg)
-
 	ret := storage.PutRet{}
 	putExtra := storage.PutExtra{Params: map[string]string{"x:name": "github logo"}}
 
@@ -44,15 +43,12 @@ func (*Qiniu) UploadFileWithPath(file *multipart.FileHeader, customPath string) 
 	}
 	defer f.Close()                                                  // Create file defer Close
 	fileKey := fmt.Sprintf("%d%s", time.Now().Unix(), file.Filename) // You can change the file name format, but it's recommended to ensure uniqueness.
-
-	// Determine the key to use
 	var key string
 	if customPath != "" {
 		key = customPath + "/" + fileKey
 	} else {
 		key = fileKey
 	}
-
 	putErr := formUploader.Put(context.Background(), &ret, upToken, key, f, file.Size, &putExtra)
 	if putErr != nil {
 		global.GVA_LOG.Error("function formUploader.Put() failed", zap.Any("err", putErr.Error()))

@@ -2,11 +2,6 @@ package utils
 
 import "time"
 
-// SLA clock helpers. SLA windows and hold durations are hours read from runtime System Settings;
-// these helpers convert them to concrete deadlines and evaluate breaches. Kept as pure functions
-// so SLA logic can be unit-tested and reused across booking/payment timers.
-
-// DeadlineAfter returns now + hours. A non-positive hours yields now (immediate deadline).
 func DeadlineAfter(now time.Time, hours int) time.Time {
 	if hours <= 0 {
 		return now

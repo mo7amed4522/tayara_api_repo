@@ -26,11 +26,6 @@ func NewBxJWT() *BxJWT {
 		[]byte(global.GVA_CONFIG.JWT.CustomerSigningKey),
 	}
 }
-
-// validateClaims enforces the customer audience and the issuer after the signature
-// has been verified, so an X-token minted for another domain is rejected even if it
-// were somehow signed with the customer key. The pinned golang-jwt version predates
-// jwt.WithAudience, so the check is explicit.
 func (j *BxJWT) validateClaims(claims *bxapiReq.CustomClaims) error {
 	matched := false
 	for _, aud := range claims.Audience {
@@ -81,7 +76,6 @@ func (j *BxJWT) CreateTokenByOldToken(oldToken string, claims bxapiReq.CustomCla
 // Parse token
 func (j *BxJWT) ParseToken(tokenString string) (*bxapiReq.CustomClaims, error) {
 	token, err := jwt.ParseWithClaims(tokenString, &bxapiReq.CustomClaims{}, func(token *jwt.Token) (i interface{}, e error) {
-		// Pin the algorithm to HS256 to prevent algorithm-confusion forgery.
 		if token.Method != jwt.SigningMethodHS256 {
 			return nil, BxTokenInvalid
 		}
@@ -92,7 +86,6 @@ func (j *BxJWT) ParseToken(tokenString string) (*bxapiReq.CustomClaims, error) {
 			if ve.Errors&jwt.ValidationErrorMalformed != 0 {
 				return nil, BxTokenMalformed
 			} else if ve.Errors&jwt.ValidationErrorExpired != 0 {
-				// The token has expired
 				return nil, BxTokenExpired
 			} else if ve.Errors&jwt.ValidationErrorNotValidYet != 0 {
 				return nil, BxTokenNotValidYet
@@ -100,8 +93,6 @@ func (j *BxJWT) ParseToken(tokenString string) (*bxapiReq.CustomClaims, error) {
 				return nil, BxTokenInvalid
 			}
 		}
-		// Validation-option failures (audience/issuer/method) are not
-		// *jwt.ValidationError; they must still be a hard reject.
 		return nil, BxTokenInvalid
 	}
 	if token != nil {

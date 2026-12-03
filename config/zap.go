@@ -55,7 +55,7 @@ func (c *Zap) Encoder() zapcore.Encoder {
 }
 
 // LevelEncoder Based on EncodeLevel, return zapcore.LevelEncoder
-// Author [SliverHorn](https://github.com/SliverHorn)
+// Author [mo7amed4522](https://github.com/mo7amed4522)
 func (c *Zap) LevelEncoder() zapcore.LevelEncoder {
 	switch {
 	case c.EncodeLevel == "LowercaseLevelEncoder": // Lowercase encoder (default)

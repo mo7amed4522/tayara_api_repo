@@ -50,8 +50,6 @@ import (
 )
 
 // T-PH1-6: the 0-sentinel is gone. An unscoped list is refused (error in
-// release, panic in dev) instead of silently returning every row; an agent
-// scope returns only that agent's rows; ScopeAll returns everything.
 func Test_T_PH1_6_ScopedReadsFailClosed(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
@@ -84,14 +82,11 @@ func Test_T_PH1_6_ScopedReadsFailClosed(t *testing.T) {
 		global.GVA_DB = prevDB
 		global.GVA_CONFIG = prevConfig
 	})
-
 	svc := paymentService.PaymentServices{}
 	commissionReq := paymentReq.CommissionPageReq{}
 	commissionReq.Page, commissionReq.PageSize = 1, 50
 	payoutReq := paymentReq.PayoutPageReq{}
 	payoutReq.Page, payoutReq.PageSize = 1, 50
-
-	// --- release: an unscoped read returns ErrUnscopedRead, never all rows ---
 	global.GVA_CONFIG.System.Env = "release"
 
 	list, total, _, err := svc.ListCommission(utils.Scope{}, commissionReq)
@@ -109,8 +104,6 @@ func Test_T_PH1_6_ScopedReadsFailClosed(t *testing.T) {
 	if plist != nil || ptotal != 0 {
 		t.Fatalf("unscoped ListPayouts leaked rows: total=%d rows=%d", ptotal, len(plist))
 	}
-
-	// --- dev: the same call panics so the bug is visible immediately ---
 	global.GVA_CONFIG.System.Env = "local"
 	func() {
 		defer func() {
@@ -125,8 +118,6 @@ func Test_T_PH1_6_ScopedReadsFailClosed(t *testing.T) {
 		}()
 		_, _, _, _ = svc.ListCommission(utils.Scope{}, commissionReq)
 	}()
-
-	// --- scoped: agent 42 sees its own rows only ---
 	global.GVA_CONFIG.System.Env = "release"
 	list, total, _, err = svc.ListCommission(utils.ScopeForAgent(42), commissionReq)
 	if err != nil {
@@ -155,8 +146,6 @@ func Test_T_PH1_6_ScopedReadsFailClosed(t *testing.T) {
 		}
 	}
 	t.Logf("ScopeForAgent(42) payouts: total=%d rows=%d", ptotal, len(plist))
-
-	// --- admin: ScopeAll sees everything (the ceo/finance path) ---
 	list, total, _, err = svc.ListCommission(utils.ScopeForAll(), commissionReq)
 	if err != nil {
 		t.Fatalf("all-scoped ListCommission: %v", err)
@@ -177,8 +166,6 @@ func Test_T_PH1_6_ScopedReadsFailClosed(t *testing.T) {
 }
 
 // T-PH1-7: a booking document can only be fetched through a signed, expiring link minted for a
-// principal that currently owns the document's booking. Cross-customer reads answer 404 (never
-// 403, never the bytes), customer/agent links are single-use, and every attempt is audited.
 func Test_T_PH1_7_DocumentFetchGatedAndAudited(t *testing.T) {
 	stored := []byte("%PDF-1.4 passport scan of C1 - secret bytes")
 	dir := t.TempDir()
@@ -227,8 +214,6 @@ func Test_T_PH1_7_DocumentFetchGatedAndAudited(t *testing.T) {
 	prevDB, prevConfig := global.GVA_DB, global.GVA_CONFIG
 	global.GVA_DB = db
 	cfg := config.Server{}
-	// local: no Redis in the test process, and single-use enforcement only falls back to the
-	// in-process replay store in local/develop (release refuses to start without Redis).
 	cfg.System.Env = "local"
 	cfg.System.OssType = "local"
 	cfg.Local.Path = "uploads"
@@ -243,9 +228,6 @@ func Test_T_PH1_7_DocumentFetchGatedAndAudited(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	// Mount the real booking router: the /documents/url handlers on the customer, agent and
-	// admin guard groups plus /documents/fetch on the unguarded public group. The auth guard is
-	// replaced by a header-driven principal so the test can act as C1, C2, the agent or an admin.
 	public := r.Group("")
 	bx := r.Group("")
 	manage := r.Group("")
@@ -300,29 +282,21 @@ func Test_T_PH1_7_DocumentFetchGatedAndAudited(t *testing.T) {
 		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		return w
 	}
-
-	// --- C1 fetches C1's doc: allowed, URL returned ---
 	code, ownURL := issue("c1", "/api/v1/booking/documents/url", d1.ID)
 	if code != http.StatusOK || !strings.Contains(ownURL, "/api/v1/booking/documents/fetch?token=") {
 		t.Fatalf("C1 own doc: want 200 + signed url, got %d url=%q", code, ownURL)
 	}
 	t.Logf("C1 issue own doc: %d url=%s", code, ownURL)
-
-	// --- C2 fetches C1's doc: 404, and it must not reveal that the row exists ---
 	code, leakedURL := issue("c2", "/api/v1/booking/documents/url", d1.ID)
 	if code != http.StatusNotFound || leakedURL != "" {
 		t.Fatalf("C2 cross-customer issue: want 404 with no url, got %d url=%q", code, leakedURL)
 	}
 	t.Logf("C2 issue C1 doc: %d (no url)", code)
-
-	// --- C1 consumes its link once: the bytes stream and the link is spent ---
 	w := fetch(ownURL)
 	if w.Code != http.StatusOK || !strings.EqualFold(w.Body.String(), string(stored)) {
 		t.Fatalf("C1 fetch: want 200 + document bytes, got %d body=%q", w.Code, w.Body.String())
 	}
 	t.Logf("C1 fetch bytes: %d content-type=%s bytes=%d", w.Code, w.Header().Get("Content-Type"), w.Body.Len())
-
-	// --- C2 reuses C1's spent URL: single-use refuses it with the same generic 401 ---
 	replay := fetch(ownURL)
 	if replay.Code != http.StatusUnauthorized && replay.Code != http.StatusNotFound {
 		t.Fatalf("C2 replay of C1's url: want 401 or 404, got %d body=%q", replay.Code, replay.Body.String())
@@ -331,8 +305,6 @@ func Test_T_PH1_7_DocumentFetchGatedAndAudited(t *testing.T) {
 		t.Fatalf("C2 replaying C1's url leaked the document bytes")
 	}
 	t.Logf("C2 replay of C1 spent url: %d", replay.Code)
-
-	// --- admin: 200 + URL, reusable within the TTL, audited as admin_fetch ---
 	code, adminURL := issue("admin", "/api/v1/booking/admin/documents/url", d1.ID)
 	if code != http.StatusOK || adminURL == "" {
 		t.Fatalf("admin issue: want 200 + url, got %d url=%q", code, adminURL)
@@ -345,7 +317,6 @@ func Test_T_PH1_7_DocumentFetchGatedAndAudited(t *testing.T) {
 		t.Fatalf("admin fetch must stream the document mime type, got %q", aw.Header().Get("Content-Type"))
 	}
 	t.Logf("admin fetch bytes: %d content-type=%s bytes=%d", aw.Code, aw.Header().Get("Content-Type"), aw.Body.Len())
-	// Admin links are expiring, not single-use: a reviewer may re-download.
 	if again := fetch(adminURL); again.Code != http.StatusOK {
 		t.Fatalf("admin re-download: want 200, got %d", again.Code)
 	}
@@ -360,8 +331,6 @@ func Test_T_PH1_7_DocumentFetchGatedAndAudited(t *testing.T) {
 		t.Fatalf("admin fetch must be audited per call: want >= 3 rows, got %d", adminAudit)
 	}
 	t.Logf("admin audit rows (purpose=admin_fetch): %d", adminAudit)
-
-	// --- unknown, expired and forged tokens all answer one generic 401 ---
 	if w := fetch("http://example.com/api/v1/booking/documents/fetch"); w.Code != http.StatusUnauthorized {
 		t.Fatalf("no token: want 401, got %d", w.Code)
 	}
@@ -395,15 +364,11 @@ func Test_T_PH1_7_DocumentFetchGatedAndAudited(t *testing.T) {
 	if w := fetch("http://example.com/api/v1/booking/documents/fetch?token=" + url.QueryEscape(tampered)); w.Code != http.StatusUnauthorized {
 		t.Fatalf("bad signature: want 401, got %d", w.Code)
 	}
-
-	// --- the agent that owns the booking may fetch it; that booking's customer may not ---
 	if code, agentURL := issue("agent", "/api/v1/booking/manage/documents/url", d1.ID); code != http.StatusOK || agentURL == "" {
 		t.Fatalf("agent issue for own booking: want 200 + url, got %d", code)
 	} else {
 		t.Logf("agent issue own booking: %d", code)
 	}
-
-	// --- audit trail covers both the allow and the refusal ---
 	var notFoundRows int64
 	if err := db.Model(&bookingModel.DocumentAccessLog{}).
 		Where("action = ? AND success = ? AND failure_reason = ?", "fetch", false, "not_found").
@@ -423,7 +388,6 @@ func Test_T_PH1_7_DocumentFetchGatedAndAudited(t *testing.T) {
 }
 
 // T-PH1-8: response DTOs are projections, not the persistence models, and traveler PII is
-// masked by the caller's scope (Doc 1 §6.2) rather than by the route.
 func Test_T_PH1_8_DTOProjectionAndPIIMasking(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
@@ -436,15 +400,12 @@ func Test_T_PH1_8_DTOProjectionAndPIIMasking(t *testing.T) {
 	); err != nil {
 		t.Fatalf("migrate models: %v", err)
 	}
-	// The agent-detail aggregation joins catalog_package to base_country; only the columns the
-	// read paths touch are needed for the projection proof.
 	if err := db.Exec("CREATE TABLE IF NOT EXISTS catalog_package (id integer primary key, package_code text, agent_id integer, name text, cover_image_url text, category text, days_duration integer, display_price integer, discount_percent integer, available_seats integer, next_departure_date datetime, status text, destination_country_id integer, approved_at datetime, created_at datetime, updated_at datetime, deleted_at datetime)").Error; err != nil {
 		t.Fatalf("create catalog_package: %v", err)
 	}
 	if err := db.Exec("CREATE TABLE IF NOT EXISTS base_country (id integer primary key, name_en text, deleted_at datetime)").Error; err != nil {
 		t.Fatalf("create base_country: %v", err)
 	}
-
 	const (
 		agentID  = uint(7)
 		customer = uint(101)
@@ -480,7 +441,6 @@ func Test_T_PH1_8_DTOProjectionAndPIIMasking(t *testing.T) {
 	if err := db.Create(&tr).Error; err != nil {
 		t.Fatalf("seed traveler: %v", err)
 	}
-
 	prevDB, prevConfig := global.GVA_DB, global.GVA_CONFIG
 	global.GVA_DB = db
 	cfg := config.Server{}
@@ -515,7 +475,6 @@ func Test_T_PH1_8_DTOProjectionAndPIIMasking(t *testing.T) {
 	bx.Use(actor())
 	manage.Use(actor())
 	system.Use(actor())
-	// The real routers: same handlers, same routes, same scope derivation as production.
 	bxapiRouter.AgentDetailRouter{}.InitAgentDetailRouter(public)
 	dxapiRouter.AgentRouter{}.InitAgentRouter(public, manage, system)
 	bookingrouter.BookingRouter{}.InitBookingRouter(public, bx, manage, system)
@@ -551,8 +510,6 @@ func Test_T_PH1_8_DTOProjectionAndPIIMasking(t *testing.T) {
 		}
 		return list[0].(map[string]any)
 	}
-
-	// --- A5: the public agent detail exposes display data only ---
 	code, data := request("", "/api/v1/customer/agent/detail?agentId=7")
 	if code != http.StatusOK {
 		t.Fatalf("public agent detail: want 200, got %d body=%s", code, string(data))
@@ -575,8 +532,6 @@ func Test_T_PH1_8_DTOProjectionAndPIIMasking(t *testing.T) {
 	if publicAgent["displayName"] != "Desert Explorers" || publicAgent["city"] != "Dubai" {
 		t.Fatalf("public agent detail must still carry display data: %v", publicAgent)
 	}
-
-	// --- A5b: the vendor's own profile keeps its own commercial/contact data, not reviewer ids ---
 	code, data = request("agent", "/api/v1/agent/profile")
 	if code != http.StatusOK {
 		t.Fatalf("vendor profile: want 200, got %d body=%s", code, string(data))
@@ -597,8 +552,6 @@ func Test_T_PH1_8_DTOProjectionAndPIIMasking(t *testing.T) {
 	if own["applicationStatus"] != "active" {
 		t.Fatalf("vendor own profile must expose its application status, got %v", own["applicationStatus"])
 	}
-
-	// --- A6: vendor, before processing: masked passport, month/year DOB, masked email+phone ---
 	code, data = request("agent", "/api/v1/booking/manage/detail?id=1")
 	if code != http.StatusOK {
 		t.Fatalf("agent booking detail: want 200, got %d body=%s", code, string(data))
@@ -622,8 +575,6 @@ func Test_T_PH1_8_DTOProjectionAndPIIMasking(t *testing.T) {
 			t.Fatalf("traveler detail still carries the raw field %q: %v", rawKey, before)
 		}
 	}
-
-	// --- A7: vendor, at processing: full passport, DOB/email/phone still masked ---
 	if err := db.Model(&bookingModel.Booking{}).Where("id = ?", bk.ID).
 		Update("booking_status", "processing").Error; err != nil {
 		t.Fatalf("advance booking to processing: %v", err)
@@ -640,8 +591,6 @@ func Test_T_PH1_8_DTOProjectionAndPIIMasking(t *testing.T) {
 	if after["dob_month_year"] != "1985-03" || after["email_masked"] != "a•••@example.com" {
 		t.Fatalf("DOB/email must stay masked at processing: %v", after)
 	}
-
-	// --- A8: admin and the owning customer see full values ---
 	code, data = request("admin", "/api/v1/booking/admin/detail?id=1")
 	if code != http.StatusOK {
 		t.Fatalf("admin booking detail: want 200, got %d body=%s", code, string(data))
@@ -652,7 +601,6 @@ func Test_T_PH1_8_DTOProjectionAndPIIMasking(t *testing.T) {
 		adminView["email_masked"] != "alice@example.com" || adminView["phone_masked"] != "+971501234567" {
 		t.Fatalf("admin must see full traveler data: %v", adminView)
 	}
-
 	code, data = request("customer", "/api/v1/booking/detail?id=1")
 	if code != http.StatusOK {
 		t.Fatalf("customer booking detail: want 200, got %d body=%s", code, string(data))
@@ -663,16 +611,12 @@ func Test_T_PH1_8_DTOProjectionAndPIIMasking(t *testing.T) {
 		custView["email_masked"] != "alice@example.com" || custView["phone_masked"] != "+971501234567" {
 		t.Fatalf("the customer must see their own full traveler data: %v", custView)
 	}
-
-	// --- adminNotes is a reviewer note: never returned to the vendor or the customer ---
 	if v, _ := decode(data)["adminNotes"].(string); v != "" {
 		t.Fatalf("adminNotes leaked to the customer: %q", v)
 	}
 }
 
 // --- PH1-9: a password reset must evict every existing session of the account ---
-
-// ph19AgentLogin adapts an agent row to the system.Login interface the mint path expects.
 type ph19AgentLogin struct{ agent dxapiModel.DxAgentProfile }
 
 func (a ph19AgentLogin) GetUsername() string { return a.agent.CompanyName }
@@ -693,7 +637,6 @@ type ph19Env struct {
 }
 
 // newPH19Env builds an sqlite-backed server with the REAL guards mounted on one protected
-// route per domain, plus the legacy admin guard (the only path with a refresh block).
 func newPH19Env(t *testing.T, adminXPassword string) *ph19Env {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -719,8 +662,6 @@ func newPH19Env(t *testing.T, adminXPassword string) *ph19Env {
 	cfg.JWT.CustomerSigningKey = "ph19-customer-signing-key-32-char"
 	cfg.JWT.Issuer = "tayara-ph19"
 	cfg.JWT.ExpiresTime = "1h"
-	// Buffer longer than the lifetime: the legacy guard refreshes on every request, which is
-	// how T-PH1-9d reaches the refresh block deterministically.
 	cfg.JWT.BufferTime = "2h"
 	global.GVA_CONFIG = cfg
 	t.Cleanup(func() {
@@ -765,7 +706,6 @@ func newPH19Env(t *testing.T, adminXPassword string) *ph19Env {
 }
 
 // setResetToken inserts a one-time reset row for the subject email and returns the raw token.
-// Hash format mirrors service/system.hashToken (sha256 hex).
 func (e *ph19Env) setResetToken(t *testing.T, email string) string {
 	t.Helper()
 	raw := "ph19-reset-token-" + email
@@ -790,7 +730,6 @@ func (e *ph19Env) resetAdmin(t *testing.T, email, newPassword string) {
 		t.Fatalf("reset password: %v", err)
 	}
 }
-
 func (e *ph19Env) call(header, route, token string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, route, nil)
@@ -798,7 +737,6 @@ func (e *ph19Env) call(header, route, token string) *httptest.ResponseRecorder {
 	e.r.ServeHTTP(w, req)
 	return w
 }
-
 func (e *ph19Env) adminToken(t *testing.T, admin systemModel.SysAdminProfile) string {
 	t.Helper()
 	token, _, err := utils.LoginTokenWithAuthority(&admin, constants.AuthoritySystem)
@@ -812,12 +750,10 @@ func (e *ph19Env) adminToken(t *testing.T, admin systemModel.SysAdminProfile) st
 func Test_T_PH1_9a_OldSessionRejectedAfterReset(t *testing.T) {
 	env := newPH19Env(t, "old-pass")
 	t1 := env.adminToken(t, env.adminX)
-
 	if w := env.call("S-token", "/admin/ping", t1); w.Code != http.StatusOK {
 		t.Fatalf("pre-reset session: want 200, got %d body=%s", w.Code, w.Body.String())
 	}
 	env.resetAdmin(t, env.adminX.Email, "new-pass")
-
 	w := env.call("S-token", "/admin/ping", t1)
 	t.Logf("A9 old session after reset: %d body=%s", w.Code, strings.TrimSpace(w.Body.String()))
 	if w.Code != http.StatusUnauthorized {
@@ -847,7 +783,6 @@ func Test_T_PH1_9b_NewSessionWorksAfterReset(t *testing.T) {
 		t.Fatalf("the reset must increment the session epoch: before=%d after=%d",
 			env.adminX.SessionEpoch, reloaded.SessionEpoch)
 	}
-
 	t2 := env.adminToken(t, reloaded)
 	w := env.call("S-token", "/admin/ping", t2)
 	t.Logf("A9 new session after reset: %d body=%s", w.Code, strings.TrimSpace(w.Body.String()))
@@ -915,12 +850,9 @@ func Test_T_PH1_9d_RefreshRejectedAfterReset(t *testing.T) {
 }
 
 // T-PH1-9e: the same revocation service evicts agent and customer sessions. Neither domain
-// has a reset endpoint today, so the shared function a future reset will call is exercised
-// directly — the guard behaviour is identical to the admin case above.
 func Test_T_PH1_9e_AgentAndCustomerDomainsRevoked(t *testing.T) {
 	env := newPH19Env(t, "old-pass")
 	jwtSvc := systemService.JwtService{}
-
 	agentA, _, err := utils.LoginAgentToken(ph19AgentLogin{agent: env.agent})
 	if err != nil {
 		t.Fatalf("mint agent token: %v", err)
@@ -945,7 +877,6 @@ func Test_T_PH1_9e_AgentAndCustomerDomainsRevoked(t *testing.T) {
 	if w := env.call("A-token", "/agent/ping", agentB); w.Code != http.StatusOK {
 		t.Fatalf("a fresh agent session must work: want 200, got %d", w.Code)
 	}
-
 	customerA, _, err := utils.LoginCustomerToken(&env.customer)
 	if err != nil {
 		t.Fatalf("mint customer token: %v", err)
@@ -969,8 +900,6 @@ func Test_T_PH1_9e_AgentAndCustomerDomainsRevoked(t *testing.T) {
 	if w := env.call("X-token", "/customer/ping", customerB); w.Code != http.StatusOK {
 		t.Fatalf("a fresh customer session must work: want 200, got %d", w.Code)
 	}
-	// The failure path must be an error, never a silent success: a reset that cannot revoke
-	// has to tell the caller (A11).
 	if err := jwtSvc.RevokeSessions(nil, utils.PrincipalAgent, 987654); err == nil {
 		t.Fatal("revoking sessions for a missing account must return an error")
 	}
@@ -980,11 +909,7 @@ func Test_T_PH1_9e_AgentAndCustomerDomainsRevoked(t *testing.T) {
 	t.Log("agent and customer domains: old sessions revoked, fresh sessions accepted")
 }
 
-// ---------------------------------------------------------------------------
 // T-PH1-10: public system-admin registration is rate-limited per IP and every
-// attempt, accepted or rejected, appends a row to sys_account_audit.
-// ---------------------------------------------------------------------------
-
 const ph110SuperAdminKey = "ph110-super-admin-key"
 
 type ph110Env struct {
@@ -994,7 +919,6 @@ type ph110Env struct {
 }
 
 // newPH110Env mounts the REAL system router (so the route's rate-limit middleware is the one
-// under test) on an sqlite-backed engine.
 func newPH110Env(t *testing.T) *ph110Env {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -1041,7 +965,6 @@ func (e *ph110Env) register(ip, key, email string) *httptest.ResponseRecorder {
 	e.r.ServeHTTP(w, req)
 	return w
 }
-
 func (e *ph110Env) auditRows() []systemModel.SysAccountAuditRecord {
 	e.t.Helper()
 	var rows []systemModel.SysAccountAuditRecord
@@ -1050,7 +973,6 @@ func (e *ph110Env) auditRows() []systemModel.SysAccountAuditRecord {
 	}
 	return rows
 }
-
 func (e *ph110Env) auditRowsByReason(reason string) []systemModel.SysAccountAuditRecord {
 	e.t.Helper()
 	var rows []systemModel.SysAccountAuditRecord
@@ -1060,7 +982,6 @@ func (e *ph110Env) auditRowsByReason(reason string) []systemModel.SysAccountAudi
 	}
 	return rows
 }
-
 func (e *ph110Env) adminCount(email string) int64 {
 	e.t.Helper()
 	var n int64
@@ -1139,7 +1060,6 @@ func Test_T_PH1_10c_InvalidKeyWritesAuditRow(t *testing.T) {
 	const ip = "10.30.30.1"
 	const badKey = "ph110-wrong-key"
 	w := env.register(ip, badKey, "c@example.com")
-	// Existing behaviour (unchanged): HTTP 200 with a non-zero business code and this message.
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Unauthorized: invalid admin key") {
 		t.Fatalf("invalid key must keep the existing rejection: status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -1161,7 +1081,6 @@ func Test_T_PH1_10c_InvalidKeyWritesAuditRow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal audit row: %v", err)
 	}
-	// A8: the credential never lands in the table; only a truncated hash does.
 	if strings.Contains(string(blob), badKey) || strings.Contains(string(blob), ph110SuperAdminKey) {
 		t.Fatalf("audit row leaked a key: %s", blob)
 	}
@@ -1196,11 +1115,7 @@ func Test_T_PH1_10d_RateLimitedAttemptWritesAuditRow(t *testing.T) {
 	t.Logf("D: 6th status=%d body=%s row=%+v", last.Code, last.Body.String(), row)
 }
 
-// ---------------------------------------------------------------------------
 // T-PH1-13: a password change (admin, agent, customer) rotates the credential
-// AND revokes every session minted before it, in one transaction.
-// ---------------------------------------------------------------------------
-
 const (
 	ph113AdminOld = "ph113-admin-old"
 	ph113AdminNew = "ph113-admin-new"
@@ -1217,7 +1132,6 @@ type ph113Env struct {
 }
 
 // newPH113Env mounts the REAL ChangePassword handlers behind the REAL domain guards, so the
-// revocation is proved end to end: token -> guard -> handler -> service -> guard.
 func newPH113Env(t *testing.T) *ph113Env {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -1251,7 +1165,6 @@ func newPH113Env(t *testing.T) *ph113Env {
 		global.BlackCache = prevCache
 		global.GVA_LOG = prevLog
 	})
-
 	env := &ph113Env{t: t, db: db}
 	env.adminX = systemModel.SysAdminProfile{Username: "x-admin", Email: "x@example.com", Password: utils.BcryptHash(ph113AdminOld)}
 	env.adminY = systemModel.SysAdminProfile{Username: "y-admin", Email: "y@example.com", Password: utils.BcryptHash("ph113-y-old")}
@@ -1268,7 +1181,6 @@ func newPH113Env(t *testing.T) *ph113Env {
 			t.Fatalf("seed identity: %v", err)
 		}
 	}
-
 	gin.SetMode(gin.TestMode)
 	env.r = gin.New()
 	ok := func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) }
@@ -1319,7 +1231,6 @@ func (e *ph113Env) agentToken(t *testing.T, agent dxapiModel.DxAgentProfile) str
 	}
 	return token
 }
-
 func (e *ph113Env) customerToken(t *testing.T, customer bxapiModel.BxsUserProfile) string {
 	t.Helper()
 	token, _, err := utils.LoginCustomerToken(&customer)
@@ -1328,7 +1239,6 @@ func (e *ph113Env) customerToken(t *testing.T, customer bxapiModel.BxsUserProfil
 	}
 	return token
 }
-
 func (e *ph113Env) auditRows(action string) []systemModel.SysAccountAuditRecord {
 	e.t.Helper()
 	var rows []systemModel.SysAccountAuditRecord
@@ -1337,7 +1247,6 @@ func (e *ph113Env) auditRows(action string) []systemModel.SysAccountAuditRecord 
 	}
 	return rows
 }
-
 func (e *ph113Env) changeAdminPassword(header, token, oldPass, newPass, ip string) *httptest.ResponseRecorder {
 	e.t.Helper()
 	return e.do(http.MethodPost, "/admin/change-password", header, token,
@@ -1374,7 +1283,6 @@ func Test_T_PH1_13b_AdminNewSessionWorks(t *testing.T) {
 	if w := env.changeAdminPassword("S-token", t1, ph113AdminOld, ph113AdminNew, ip); w.Code != http.StatusOK {
 		t.Fatalf("change-password must succeed: %d %s", w.Code, w.Body.String())
 	}
-	// The real login path: verify the new password against the stored hash, then mint.
 	user, err := (&systemService.SysAdminProfileServices{}).Login(systemReq.SysLoginReq{
 		Email: env.adminX.Email, Password: ph113AdminNew,
 	})
@@ -1394,8 +1302,6 @@ func Test_T_PH1_13b_AdminNewSessionWorks(t *testing.T) {
 // C: the agent and customer domains behave the same way.
 func Test_T_PH1_13c_AgentAndCustomerOldSessionsRejected(t *testing.T) {
 	env := newPH113Env(t)
-
-	// --- agent (A-token) ---
 	const agentIP = "10.40.30.1"
 	agentTok := env.agentToken(t, env.agent)
 	if w := env.do(http.MethodGet, "/agent/ping", "A-token", agentTok, "", agentIP); w.Code != http.StatusOK {
@@ -1420,8 +1326,6 @@ func Test_T_PH1_13c_AgentAndCustomerOldSessionsRejected(t *testing.T) {
 	if w := env.do(http.MethodGet, "/agent/ping", "A-token", env.agentToken(t, agent), "", agentIP); w.Code != http.StatusOK {
 		t.Fatalf("fresh agent session must work: want 200, got %d", w.Code)
 	}
-
-	// --- customer (X-token) ---
 	const custIP = "10.40.30.2"
 	custTok := env.customerToken(t, env.customer)
 	if w := env.do(http.MethodGet, "/user/ping", "X-token", custTok, "", custIP); w.Code != http.StatusOK {
@@ -1446,8 +1350,6 @@ func Test_T_PH1_13c_AgentAndCustomerOldSessionsRejected(t *testing.T) {
 	if w := env.do(http.MethodGet, "/user/ping", "X-token", env.customerToken(t, customer), "", custIP); w.Code != http.StatusOK {
 		t.Fatalf("fresh customer session must work: want 200, got %d", w.Code)
 	}
-
-	// --- audit rows, one per domain ---
 	agentRows := env.auditRows("agent.password.change")
 	if len(agentRows) != 1 || agentRows[0].Outcome != "success" || agentRows[0].TargetID != env.agent.ID ||
 		agentRows[0].TargetType != "agent" || agentRows[0].Actor != fmt.Sprintf("self:%d", env.agent.ID) {
@@ -1470,7 +1372,6 @@ func Test_T_PH1_13d_WrongOldPasswordDoesNotRevoke(t *testing.T) {
 		t.Fatalf("token must work before the attempt: %d", w.Code)
 	}
 	w := env.changeAdminPassword("S-token", t1, "not-the-old-password", ph113AdminNew, ip)
-	// Existing behaviour (unchanged): HTTP 200 with the business error code and message.
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "original password error") {
 		t.Fatalf("wrong old password must be rejected: status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -1538,11 +1439,7 @@ func Test_T_PH1_13e_OtherUsersUnaffected(t *testing.T) {
 	t.Logf("E: X revoked, Y unaffected, row=%+v", rows[0])
 }
 
-// ---------------------------------------------------------------------------
 // T-PH1-11: a login for an unknown account costs the same as a login for a
-// known account with a wrong password, so response time cannot enumerate.
-// ---------------------------------------------------------------------------
-
 const (
 	ph111CustomerUser  = "ph111-user"
 	ph111CustomerPass  = "ph111-right-pass"
@@ -1643,17 +1540,12 @@ func ph111Quantile(samples []time.Duration, q float64) time.Duration {
 }
 
 // T-PH1-11a/b compare the timing of an unknown account with a known account + wrong password.
-// 50 samples each; tolerances are 10ms on the median and 30ms on p95 — one bcrypt cost-10
-// comparison dominates both paths here (~60ms), so a real difference (missing the bcrypt at
-// all) shows up as tens of milliseconds, well beyond the tolerance, while scheduler jitter on
-// an idle machine stays in the low single-digit milliseconds.
 func ph111CompareTimings(t *testing.T, env *ph111Env, route, missingBody, wrongBody, label string) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("timing test skipped in -short mode (run the full suite: go test -run T_PH1_11)")
 	}
 	const n = 50
-	// Warm up: first sqlite query and first bcrypt per path, so the samples measure steady state.
 	for i := 0; i < 3; i++ {
 		env.post(route, missingBody)
 		env.post(route, wrongBody)
@@ -1728,7 +1620,6 @@ func Test_T_PH1_11c_LoginErrorBodiesIdentical(t *testing.T) {
 }
 
 // T-PH1-11d: the dummy hash is real, sits at the codebase's current cost, and actually costs
-// bcrypt time. This is a unit-level proof (the indirect half of "the dummy check runs").
 func Test_T_PH1_11d_DummyBcryptIsRealAndCurrent(t *testing.T) {
 	const dummyPassword = "dummy-password-for-timing-equalization"
 	if !utils.BcryptCheck(dummyPassword, utils.DummyPasswordHash) {
@@ -1756,14 +1647,6 @@ func Test_T_PH1_11d_DummyBcryptIsRealAndCurrent(t *testing.T) {
 }
 
 // --- PH1-12: Phase 1 conformance suite (T-01..T-06) -----------------------------------------
-//
-// The plan's §8 matrix asserted at the HTTP boundary. Every request below goes through the real
-// gin engine, the real domain guards (PH1-2) and the real handlers: nothing is mocked and no
-// principal is injected into the context. Identity rows are seeded through the DB — the admin
-// registration endpoint is rate-limited by PH1-10 and agent/customer registration needs catalog
-// fixtures — but every token is minted by calling the real login endpoint and asserting success,
-// never constructed by hand.
-
 const (
 	ph112CustomerAPass = "ph112-customer-a-pass"
 	ph112CustomerBPass = "ph112-customer-b-pass"
@@ -1780,22 +1663,16 @@ type ph112Env struct {
 	r  *gin.Engine
 	db *gorm.DB
 
-	customerA, customerB bxapiModel.BxsUserProfile
-	agentA, agentB       dxapiModel.DxAgentProfile
-	admin                systemModel.SysAdminProfile
-
-	// bookingA is owned by customerA and assigned to agentA; bookingB by customerB/agentB.
-	bookingA bookingModel.Booking
-	bookingB bookingModel.Booking
-
+	customerA, customerB           bxapiModel.BxsUserProfile
+	agentA, agentB                 dxapiModel.DxAgentProfile
+	admin                          systemModel.SysAdminProfile
+	bookingA                       bookingModel.Booking
+	bookingB                       bookingModel.Booking
 	customerAToken, customerBToken string
 	agentAToken, agentBToken       string
 	adminToken                     string
 }
 
-// newPH112Env builds one sqlite-backed server with the real guards and the real routers mounted
-// on their production groups (public credit + customer + agent + admin), then logs each
-// fixture in through the real login endpoint.
 func newPH112Env(t *testing.T) *ph112Env {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -1809,15 +1686,12 @@ func newPH112Env(t *testing.T) *ph112Env {
 	); err != nil {
 		t.Fatalf("migrate models: %v", err)
 	}
-	// The public agent-detail aggregation reads catalog_package and base_country; only the
-	// columns those read paths touch are needed for the projection proof.
 	if err := db.Exec("CREATE TABLE IF NOT EXISTS catalog_package (id integer primary key, package_code text, agent_id integer, name text, cover_image_url text, category text, days_duration integer, display_price integer, discount_percent integer, available_seats integer, next_departure_date datetime, status text, destination_country_id integer, approved_at datetime, created_at datetime, updated_at datetime, deleted_at datetime)").Error; err != nil {
 		t.Fatalf("create catalog_package: %v", err)
 	}
 	if err := db.Exec("CREATE TABLE IF NOT EXISTS base_country (id integer primary key, name_en text, deleted_at datetime)").Error; err != nil {
 		t.Fatalf("create base_country: %v", err)
 	}
-
 	prevDB, prevConfig, prevCache, prevLog := global.GVA_DB, global.GVA_CONFIG, global.BlackCache, global.GVA_LOG
 	global.GVA_DB = db
 	global.BlackCache = local_cache.NewCache()
@@ -1839,7 +1713,6 @@ func newPH112Env(t *testing.T) *ph112Env {
 		global.BlackCache = prevCache
 		global.GVA_LOG = prevLog
 	})
-
 	env := &ph112Env{t: t, db: db}
 	env.admin = systemModel.SysAdminProfile{
 		Username: "ph112-admin", Email: "ph112-admin@example.com", Password: utils.BcryptHash(ph112AdminPass),
@@ -1861,8 +1734,6 @@ func newPH112Env(t *testing.T) *ph112Env {
 	if err := db.Create(&env.customerB).Error; err != nil {
 		t.Fatalf("seed customer B: %v", err)
 	}
-	// Two vendors with different scopes: their commercial terms and licence differ, so a
-	// leaked field is attributable to one of them in the body-level assertions.
 	env.agentA = dxapiModel.DxAgentProfile{
 		CompanyName: "Ph Twelve Vendor A", BusinessEmail: "ph112-vendor-a@example.com",
 		Phone: "+971500000011", City: "Dubai", Country: "AE", Status: "active",
@@ -1881,7 +1752,6 @@ func newPH112Env(t *testing.T) *ph112Env {
 	if err := db.Create(&env.agentB).Error; err != nil {
 		t.Fatalf("seed agent B: %v", err)
 	}
-
 	env.bookingA = bookingModel.Booking{
 		BookingCode: "PH112-BK-A", UserID: env.customerA.ID, AgentID: env.agentA.ID,
 		BookingStatus: "requested", PaymentStatus: "pending", KYCStatus: "not_submitted",
@@ -1906,7 +1776,6 @@ func newPH112Env(t *testing.T) *ph112Env {
 	}).Error; err != nil {
 		t.Fatalf("seed traveler: %v", err)
 	}
-
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	public := r.Group("")
@@ -1916,8 +1785,6 @@ func newPH112Env(t *testing.T) *ph112Env {
 	manage.Use(middleware.ManageJWTAuth())
 	system := r.Group("")
 	system.Use(middleware.SystemJWTAuth())
-
-	// The real routers on their production groups (initialize/router_biz.go).
 	systemRouter.SysAdminProfileRouter{}.InitSysAdminProfileRouter(public, system)
 	bxapiRouter.UserRouter{}.InitUserRouter(public, bx, system)
 	dxapiRouter.AgentRouter{}.InitAgentRouter(public, manage, system)
@@ -1925,7 +1792,6 @@ func newPH112Env(t *testing.T) *ph112Env {
 	paymentrouter.PaymentRouter{}.InitPaymentRouter(public, bx, manage, system)
 	bxapiRouter.AgentDetailRouter{}.InitAgentDetailRouter(public)
 	env.r = r
-
 	env.customerAToken = env.login("/api/v1/user/login",
 		fmt.Sprintf(`{"username":%q,"password":%q}`, env.customerA.Username, ph112CustomerAPass))
 	env.customerBToken = env.login("/api/v1/user/login",
@@ -2011,7 +1877,6 @@ func ph112WalkKeys(v any, visit func(key string, value any)) {
 }
 
 // T-01: an agent asking for another agent's booking gets 404 — not 403 (no existence oracle),
-// not 200. The owner's own read must still succeed, so the test cannot pass on a missing row.
 func Test_T_PH1_12a_CrossTenantAgentBookingIs404(t *testing.T) {
 	env := newPH112Env(t)
 	cases := []struct {
@@ -2038,8 +1903,6 @@ func Test_T_PH1_12a_CrossTenantAgentBookingIs404(t *testing.T) {
 }
 
 // T-02: a customer asking for another customer's booking gets 404. The two customers are
-// distinct on owner id AND their bookings belong to different vendors, so the scoped query —
-// not an incidental shared tenant — is what refuses the read.
 func Test_T_PH1_12b_CrossTenantCustomerBookingIs404(t *testing.T) {
 	env := newPH112Env(t)
 	cases := []struct {
@@ -2066,8 +1929,6 @@ func Test_T_PH1_12b_CrossTenantCustomerBookingIs404(t *testing.T) {
 }
 
 // T-03: a customer token presented to the admin commission-override route is rejected by the
-// system guard with 401. An admin token on the same route is not rejected by auth, which is
-// what proves the 401 is the domain boundary and not an unmounted route.
 func Test_T_PH1_12c_CustomerTokenOnAdminRouteIs401(t *testing.T) {
 	env := newPH112Env(t)
 	const overridePath = "/api/v1/payment/commission/override"
@@ -2080,8 +1941,6 @@ func Test_T_PH1_12c_CustomerTokenOnAdminRouteIs401(t *testing.T) {
 	}{
 		{"customer token on admin route", middleware.BxTokenHeader, env.customerAToken, http.StatusUnauthorized},
 		{"agent token on admin route", middleware.ManageTokenHeader, env.agentAToken, http.StatusUnauthorized},
-		// The same tokens presented in the admin header must still be rejected: the split is
-		// the signing key + audience (PH1-2), not just which header the client happened to use.
 		{"customer token in admin header", middleware.SystemTokenHeader, env.customerAToken, http.StatusUnauthorized},
 		{"agent token in admin header", middleware.SystemTokenHeader, env.agentAToken, http.StatusUnauthorized},
 		{"no token on admin route", "", "", http.StatusUnauthorized},
@@ -2099,8 +1958,6 @@ func Test_T_PH1_12c_CustomerTokenOnAdminRouteIs401(t *testing.T) {
 }
 
 // T-04: an unauthenticated write on the customer booking route is 401 before the handler.
-// A customer token on the same route is not 401, so the route is reachable and the 401 comes
-// from the guard rather than from a route that does not exist.
 func Test_T_PH1_12d_UnauthenticatedCustomerWriteIs401(t *testing.T) {
 	env := newPH112Env(t)
 	body := `{"type":"package","packageId":1,"travelerCount":1}`
@@ -2125,13 +1982,6 @@ func Test_T_PH1_12d_UnauthenticatedCustomerWriteIs401(t *testing.T) {
 }
 
 // T-05: the vendor surfaces carry no passport in the clear.
-//
-// Two surfaces are asserted because §8 names the public agent-detail while the Phase 1 exit
-// checklist says "passport masking in vendor response": (a) the public agent-detail payload
-// must contain no passport/vendor-PII field at all, and (b) the vendor's own booking detail
-// must mask the traveler passport before the booking reaches processing. Both are body-level
-// checks; the masking format is not asserted beyond "not the stored plaintext", per §8's
-// under-specification (recorded in the PH1-12 report, not invented here).
 func Test_T_PH1_12e_VendorResponsePassportMasked(t *testing.T) {
 	env := newPH112Env(t)
 	w := env.do(http.MethodGet,
@@ -2178,7 +2028,6 @@ func Test_T_PH1_12e_VendorResponsePassportMasked(t *testing.T) {
 }
 
 // T-06: the public agent-detail payload carries no commission_percent — the field is absent,
-// not zero, and no value in the body equals the seeded commercial term.
 func Test_T_PH1_12f_PublicAgentDetailHasNoCommission(t *testing.T) {
 	env := newPH112Env(t)
 	w := env.do(http.MethodGet,
@@ -2195,7 +2044,6 @@ func Test_T_PH1_12f_PublicAgentDetailHasNoCommission(t *testing.T) {
 			}
 		}
 	})
-	// The seeded value is 1234 basis points; it must not appear as any value either.
 	var leaked bool
 	ph112WalkKeys(payload, func(_ string, value any) {
 		if num, ok := value.(float64); ok && num == 1234 {

@@ -8,13 +8,11 @@ import (
 )
 
 func GetJSONKeys(jsonStr string) (keys []string, err error) {
-	// Use json.Decoder to record the order of keys during parsing.
 	dec := json.NewDecoder(strings.NewReader(jsonStr))
 	t, err := dec.Token()
 	if err != nil {
 		return nil, err
 	}
-	// Ensure the data is an object
 	if t != json.Delim('{') {
 		return nil, err
 	}
@@ -24,8 +22,6 @@ func GetJSONKeys(jsonStr string) (keys []string, err error) {
 			return nil, err
 		}
 		keys = append(keys, t.(string))
-
-		// Parse the value
 		var value interface{}
 		err = dec.Decode(&value)
 		if err != nil {

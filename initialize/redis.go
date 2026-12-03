@@ -13,14 +13,12 @@ import (
 
 func initRedisClient(redisCfg config.Redis) (redis.UniversalClient, error) {
 	var client redis.UniversalClient
-	// Use cluster mode
 	if redisCfg.UseCluster {
 		client = redis.NewClusterClient(&redis.ClusterOptions{
 			Addrs:    redisCfg.ClusterAddrs,
 			Password: redisCfg.Password,
 		})
 	} else {
-		// Use single instance mode
 		client = redis.NewClient(&redis.Options{
 			Addr:     redisCfg.Addr,
 			Password: redisCfg.Password,

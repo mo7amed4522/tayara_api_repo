@@ -29,8 +29,7 @@ COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
 
 USER tay
 
-# The API listens on the port read from config (`system.addr`, default 8888 in config.yaml).
 EXPOSE 8888
 
 # Config is expected to be mounted at /app/config.yaml; see core/viper.go for -c parsing.
-ENTRYPOINT ["./server", "-c", "config.yaml"]
+ENTRYPOINT ["./server", "-c", "config.local.yaml"]

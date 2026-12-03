@@ -90,17 +90,13 @@ func clearPosition(astNode ast.Node) {
 	ast.Inspect(astNode, func(n ast.Node) bool {
 		switch node := n.(type) {
 		case *ast.Ident:
-			// Clear position information
 			node.NamePos = token.NoPos
 		case *ast.CallExpr:
-			// Clear position information
 			node.Lparen = token.NoPos
 			node.Rparen = token.NoPos
 		case *ast.BasicLit:
-			// Clear position information
 			node.ValuePos = token.NoPos
 		case *ast.SelectorExpr:
-			// Clear position information
 			node.Sel.NamePos = token.NoPos
 		case *ast.BinaryExpr:
 			node.OpPos = token.NoPos

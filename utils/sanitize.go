@@ -8,15 +8,10 @@ import (
 	"unicode/utf8"
 )
 
-// SanitizeChatText makes user chat text safe to persist and re-render as plain text:
-// tags are stripped, HTML entities are decoded, control characters (except newline and tab)
-// are dropped, runs of blank lines are collapsed, and the result is capped to maxBytes on a
-// valid UTF-8 boundary. Arabic and emoji are preserved. Returns "" for whitespace-only input.
 func SanitizeChatText(raw string, maxBytes int) string {
 	if raw == "" {
 		return ""
 	}
-	// Decode entities first, then strip tags, then decode once more (handles &lt;b&gt;).
 	s := html.UnescapeString(raw)
 	s = stripTags(s)
 	s = html.UnescapeString(s)
@@ -50,7 +45,6 @@ func SanitizeChatText(raw string, maxBytes int) string {
 	}
 
 	out := strings.Join(strings.Fields(strings.ReplaceAll(b.String(), "\n", " \n ")), " ")
-	// Fields collapses the padding we added; rebuild newlines from the collapsed lines.
 	lines := make([]string, 0, 8)
 	for _, line := range strings.Split(b.String(), "\n") {
 		line = strings.Join(strings.Fields(line), " ")
@@ -98,10 +92,6 @@ func truncateUTF8(s string, maxBytes int) string {
 	}
 	return strings.TrimSpace(s[:cut])
 }
-
-// SanitizeFilename reduces an uploaded filename to a safe stored original name: the basename
-// only (no directory components), no traversal sequences, no separators or control characters,
-// the extension preserved, and capped at 255 bytes.
 func SanitizeFilename(name string) string {
 	if name == "" {
 		return "file"
@@ -113,7 +103,6 @@ func SanitizeFilename(name string) string {
 	name = strings.ReplaceAll(name, "..", "")
 	ext := strings.ToLower(filepath.Ext(name))
 	base := strings.TrimSuffix(name, filepath.Ext(name))
-
 	var b strings.Builder
 	for _, r := range base {
 		if r == '/' || r == '\\' || r == ':' || r == '*' || r == '?' || r == '"' ||

@@ -25,11 +25,8 @@ type Visitor struct {
 func (vi *Visitor) Visit(node ast.Node) ast.Visitor {
 	switch n := node.(type) {
 	case *ast.GenDecl:
-		// Check if the import context package exists.
-		// Notice: No consideration for the case where no import package exists
 		if n.Tok == token.IMPORT && vi.ImportCode != "" {
 			vi.addImport(n)
-			// No need to traverse the subtrees again
 			return nil
 		}
 		if n.Tok == token.TYPE && vi.StructName != "" && vi.PackageName != "" && vi.GroupName != "" {
@@ -81,11 +78,9 @@ func (vi *Visitor) addStruct(genDecl *ast.GenDecl) ast.Visitor {
 }
 
 func (vi *Visitor) addImport(genDecl *ast.GenDecl) ast.Visitor {
-	// Whether import has been imported
 	hasImported := false
 	for _, v := range genDecl.Specs {
 		importSpec := v.(*ast.ImportSpec)
-		// If it already contains
 		if importSpec.Path.Value == strconv.Quote(vi.ImportCode) {
 			hasImported = true
 		}
@@ -177,6 +172,5 @@ func ImportReference(filepath, importCode, structName, packageName, groupName st
 	if err != nil {
 		log.Fatal(err)
 	}
-	// Write back data
 	return os.WriteFile(filepath, buffer.Bytes(), 0o600)
 }

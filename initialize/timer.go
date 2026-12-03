@@ -9,10 +9,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// Timer is the ONLY scheduler wiring in the project. It reads `Timer:` from config.yaml, arms the
-// GVA cron scheduler (global.GVA_Timer) with the enabled task.* functions, and runs the optional
-// boot-time drains. There is no business logic here and no time.NewTicker goroutine: every
-// recurring job lives in package task and gets its cadence from config.
 func Timer() {
 	cfg := global.GVA_CONFIG.Timer
 	if !cfg.Start {
@@ -22,9 +18,6 @@ func Timer() {
 
 	handlers := task.Handlers()
 	jobs := taskCatalog.Jobs()
-
-	// Boot-time work that must not be a loose goroutine in main: prime the booking-code bloom
-	// filter before traffic arrives (rebuilt hourly by the bloom_rebuild task).
 	for _, job := range jobs {
 		if job.Key == "bloom_rebuild" && job.Active() {
 			if err := bloom.InitBookingCodeFilter(); err != nil {
@@ -32,7 +25,6 @@ func Timer() {
 			}
 		}
 	}
-
 	registered := 0
 	for _, job := range jobs {
 		if !job.Enabled {
@@ -52,8 +44,6 @@ func Timer() {
 		registered++
 		global.GVA_LOG.Info("scheduled task registered", zap.String("task", job.Key), zap.String("spec", job.Spec))
 	}
-
-	// Table cleanup keeps the GVA-style `Timer.detail` contract and its own spec.
 	if len(cfg.Detail) > 0 {
 		spec := cfg.Spec
 		if spec == "" {
@@ -65,10 +55,6 @@ func Timer() {
 			registered++
 		}
 	}
-
-	// Drain the backlog synchronously at boot so a restart does not wait a full period for
-	// breached SLAs / expired holds. Runs after cron registration, so a slow drain cannot delay
-	// the first tick beyond the spec.
 	for _, job := range jobs {
 		if !job.RunOnBoot || !job.Active() {
 			continue
@@ -86,8 +72,6 @@ func cronFunc(fn func(*gorm.DB) error) func() {
 	return func() { _ = fn(global.GVA_DB) }
 }
 
-// ShutdownTimer stops the cron scheduler and waits for in-flight task goroutines to return. Call
-// it from main.go with defer, after initialize.Timer().
 func ShutdownTimer() {
 	if global.GVA_Timer == nil {
 		return

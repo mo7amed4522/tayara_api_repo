@@ -20,10 +20,6 @@ func RollBackAst(pk, model string) {
 
 func RollGormBack(pk, model string) {
 
-	// First, analyze how many ttt as the caller's node block exist
-	// If there are multiple blocks, simply delete the corresponding blocks.
-	// If multiple, just delete the corresponding block
-	// If single, then also need to remove import
 	path := filepath.Join(global.GVA_CONFIG.AutoCode.Root, global.GVA_CONFIG.AutoCode.Server, "initialize", "gorm_biz.go")
 	src, err := os.ReadFile(path)
 	if err != nil {
@@ -97,10 +93,6 @@ func RollGormBack(pk, model string) {
 }
 
 func RollRouterBack(pk, model string) {
-
-	// First, grab all the code block structures {}
-	// Then analyze if there is a variable called pk+Router in the structure
-	// Then get the code block pointer and remove the code that needs to be rolled back inside
 	path := filepath.Join(global.GVA_CONFIG.AutoCode.Root, global.GVA_CONFIG.AutoCode.Server, "initialize", "router_biz.go")
 	src, err := os.ReadFile(path)
 	if err != nil {
@@ -111,17 +103,14 @@ func RollRouterBack(pk, model string) {
 	if err != nil {
 		fmt.Println(err)
 	}
-
 	var block *ast.BlockStmt
 	var routerStmt *ast.FuncDecl
-
 	ast.Inspect(astFile, func(node ast.Node) bool {
 		if n, ok := node.(*ast.FuncDecl); ok {
 			if n.Name.Name == "initBizRouter" {
 				routerStmt = n
 			}
 		}
-
 		if n, ok := node.(*ast.BlockStmt); ok {
 			ast.Inspect(n, func(bNode ast.Node) bool {
 				if in, ok := bNode.(*ast.Ident); ok {
@@ -150,14 +139,10 @@ func RollRouterBack(pk, model string) {
 			})
 		}
 	}
-
 	block.List = append(append([]ast.Stmt{}, block.List[:k]...), block.List[k+1:]...)
-
 	if len(block.List) == 1 {
-		// This block has no meaning at all
 		block.List = nil
 	}
-
 	for i, n := range routerStmt.Body.List {
 		if n, ok := n.(*ast.BlockStmt); ok {
 			if n.List == nil {
@@ -166,7 +151,6 @@ func RollRouterBack(pk, model string) {
 			}
 		}
 	}
-
 	var out []byte
 	bf := bytes.NewBuffer(out)
 	printer.Fprint(bf, fileSet, astFile)

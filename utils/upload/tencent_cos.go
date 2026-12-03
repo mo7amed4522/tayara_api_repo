@@ -16,11 +16,9 @@ import (
 
 type TencentCOS struct{}
 
-// UploadFile upload file to COS
 func (*TencentCOS) UploadFile(file *multipart.FileHeader) (string, string, error) {
 	return new(TencentCOS).UploadFileWithPath(file, "")
 }
-
 func (*TencentCOS) UploadFileWithPath(file *multipart.FileHeader, customPath string) (string, string, error) {
 	client := NewClient()
 	f, openError := file.Open()
@@ -30,15 +28,12 @@ func (*TencentCOS) UploadFileWithPath(file *multipart.FileHeader, customPath str
 	}
 	defer f.Close() // Create file defer Close
 	fileKey := fmt.Sprintf("%d%s", time.Now().Unix(), file.Filename)
-
-	// Determine the key to use
 	var key string
 	if customPath != "" {
 		key = customPath + "/" + fileKey
 	} else {
 		key = fileKey
 	}
-
 	_, err := client.Object.Put(context.Background(), key, f, nil)
 	if err != nil {
 		panic(err)

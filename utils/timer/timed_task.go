@@ -7,11 +7,7 @@ import (
 )
 
 type Timer interface {
-
-	// AddTaskByFunc registers a function task on the named cron and starts it.
 	AddTaskByFunc(cronName string, spec string, fun func(), taskName string, option ...cron.Option) (cron.EntryID, error)
-
-	// Stop all cron jobs
 	Close()
 }
 
@@ -25,14 +21,11 @@ type taskManager struct {
 	corn  *cron.Cron
 	tasks map[cron.EntryID]*task
 }
-
-// timer Scheduled task management
 type timer struct {
 	cronList map[string]*taskManager
 	sync.Mutex
 }
 
-// AddTaskByFunc Add tasks using functions
 func (t *timer) AddTaskByFunc(cronName string, spec string, fun func(), taskName string, option ...cron.Option) (cron.EntryID, error) {
 	t.Lock()
 	defer t.Unlock()

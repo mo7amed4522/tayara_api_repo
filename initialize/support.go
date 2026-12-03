@@ -56,8 +56,6 @@ func Support() {
 
 		go consumeFanout(ctx, cfg, supportKafka.MessagesTopic(), group)
 		go consumeFanout(ctx, cfg, supportKafka.PresenceTopic(), group+"-presence")
-		// Offline delivery runs after the SSE fanout: presence is only refreshed by the stream, so
-		// the push decision must never be able to pre-empt it.
 		if global.GVA_CONFIG.Support.Push.Enabled {
 			go consumePush(ctx, cfg)
 		}

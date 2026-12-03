@@ -17,7 +17,6 @@ import (
 func bizModel() error {
 	db := global.GVA_DB
 	err := db.AutoMigrate(
-		// base / dictionaries
 		&base.Country{},
 		&base.City{},
 		&base.Nationality{},
@@ -25,10 +24,8 @@ func bizModel() error {
 		&base.SystemSetting{},
 		&base.PackageCategory{},
 		&base.SettingChangeHistory{},
-		// user
 		&bxapi.BxDict{},
 		&bxapi.BxsUserProfile{},
-		// catalog
 		&catalog.Package{},
 		&catalog.PackageAvailability{},
 		&catalog.PackageHotel{},
@@ -45,12 +42,10 @@ func bizModel() error {
 		&catalog.CustomTripTemplate{},
 		&catalog.CustomTripTemplateCountry{},
 		&catalog.CustomTripRequirementProfile{},
-		// agent
 		&dxapi.DxAgentProfile{},
 		&dxapi.AgentPlan{},
 		&dxapi.AgentDocument{},
 		&dxapi.AgentNote{},
-		// booking
 		&booking.Booking{},
 		&booking.BookingTraveler{},
 		&booking.TravelerDocument{},
@@ -61,7 +56,6 @@ func bizModel() error {
 		&booking.CustomTripRequest{},
 		&booking.DocumentAccessLog{},
 		&booking.Dispute{},
-		// engage
 		&engage.Notification{},
 		&engage.NotificationTemplate{},
 		&engage.Review{},
@@ -74,13 +68,10 @@ func bizModel() error {
 		&engage.PushToken{},
 		&engage.PackageTopic{},
 		&engage.ExploreTopic{},
-
-		// payment
 		&paymentModel.PaymentTransaction{},
 		&paymentModel.Refund{},
 		&paymentModel.Payout{},
 		&paymentModel.CommissionRecord{},
-		// support (tickets, chat, presence, attachments)
 		&supportModel.Ticket{},
 		&supportModel.Conversation{},
 		&supportModel.Message{},
@@ -92,12 +83,10 @@ func bizModel() error {
 		&supportModel.Attachment{},
 		&supportModel.PushToken{},
 		&supportModel.PushDispatch{},
-		// recommendation (stored picks, engine runs, settings, engagement signals)
 		&recommendationModel.Recommendation{},
 		&recommendationModel.RecommendationRun{},
 		&recommendationModel.RecommendationSetting{},
 		&recommendationModel.RecommendationEvent{},
-		// system
 		&system.SysAdminProfile{},
 		&system.JwtBlacklist{},
 		&system.PasswordReset{},

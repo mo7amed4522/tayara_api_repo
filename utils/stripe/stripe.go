@@ -88,10 +88,6 @@ func CreatePaymentIntent(bookingID uint, bookingCode string, amount int64, curre
 	}
 	return toPaymentIntentView(intent), nil
 }
-
-// CreatePaymentIntentWithMethods creates a PaymentIntent restricted to the given client
-// card/wallet methods (card, apple_pay, google_pay). Card numbers never touch our server —
-// Stripe.js/Elements tokenise the payment method client-side; we only receive method ids.
 func CreatePaymentIntentWithMethods(bookingID uint, bookingCode string, amount int64, currency string, methods []string) (*PaymentIntentView, error) {
 	if !Enabled() {
 		return nil, errors.New("stripe is not configured")
@@ -119,9 +115,6 @@ func CreatePaymentIntentWithMethods(bookingID uint, bookingCode string, amount i
 	}
 	return toPaymentIntentView(intent), nil
 }
-
-// paymentMethodTypes maps our logical methods to Stripe PaymentMethodType string values.
-// card/visa/mastercard -> "card"; apple_pay -> "apple_pay"; google_pay -> "google_pay".
 func paymentMethodTypes(methods []string) []*string {
 	if len(methods) == 0 {
 		return nil

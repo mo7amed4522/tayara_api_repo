@@ -5,25 +5,13 @@ package constants
 // while the `code` field carries the machine-readable id the dashboard can switch on.
 // Keep this file the single source of truth for error semantics.
 const (
-	// CodeSuccess 0 — request succeeded (see model/common/response.SUCCESS).
-	CodeSuccess = 0
-
-	// CodeUnauthorized 401 → credential missing/expired/invalid (HTTP 401).
-	CodeUnauthorized = 401
-	// CodeForbidden 403 — authenticated but not allowed (HTTP 403).
-	CodeForbidden = 403
-	// CodeNotFound 404 — resource not found (HTTP 404).
-	CodeNotFound = 404
-	// CodeConflict 409 — state conflict, e.g. an illegal lifecycle transition or a
-	// duplicate that must not exist (HTTP 409).
-	CodeConflict = 409
-	// CodeValidation 422 — request body/query failed validation (HTTP 422).
-	CodeValidation = 422
-
-	// CodeInternal 500 — unexpected server error (HTTP 500).
-	CodeInternal = 500
-	// CodeDB 5001 — persistence error (HTTP 500).
-	CodeDB = 5001
-	// CodeProvider 502 — third-party provider (Stripe/BNPL/email/fcm) failure (HTTP 502).
-	CodeProvider = 502
+	CodeSuccess      = 0    // success
+	CodeUnauthorized = 401  // unauthorized (invalid token, missing token, or expired token)
+	CodeForbidden    = 403  // forbidden (valid token but insufficient permissions)
+	CodeNotFound     = 404  // not found (resource does not exist)
+	CodeConflict     = 409  // conflict (resource already exists, or version mismatch)
+	CodeValidation   = 422  // validation error (request body or query params failed validation)
+	CodeInternal     = 500  // internal server error (unexpected failure, e.g. database down)
+	CodeDB           = 5001 // database error (e.g. connection failure, query error)
+	CodeProvider     = 502  // provider error (e.g. Stripe, Twilio, or other third-party service failure)
 )

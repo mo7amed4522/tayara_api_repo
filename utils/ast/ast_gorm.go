@@ -88,10 +88,8 @@ func addAutoMigrate(astBody *ast.BlockStmt, dbname string, pk string, model stri
 	}
 	flag := true
 	ast.Inspect(astBody, func(node ast.Node) bool {
-		// First, determine if the method call statement to be added exists. If it does not exist, go directly to the logic below
 		switch n := node.(type) {
 		case *ast.CallExpr:
-			// Determine if the AutoMigrate statement has been found
 			if s, ok := n.Fun.(*ast.SelectorExpr); ok {
 				if x, ok := s.X.(*ast.Ident); ok {
 					if s.Sel.Name == "AutoMigrate" && x.Name == dbname {
@@ -99,7 +97,6 @@ func addAutoMigrate(astBody *ast.BlockStmt, dbname string, pk string, model stri
 						if !NeedAppendModel(n, pk, model) {
 							return false
 						}
-						// Determine if the AutoMigrate statement has been found
 						n.Args = append(n.Args, &ast.CompositeLit{
 							Type: &ast.SelectorExpr{
 								X: &ast.Ident{
@@ -116,7 +113,6 @@ func addAutoMigrate(astBody *ast.BlockStmt, dbname string, pk string, model stri
 			}
 		}
 		return true
-		// Then determine if pk.model exists. If it exists, exit directly. If it does not exist, push a statement into the node of the method call statement that has already been found
 	})
 
 	if flag {

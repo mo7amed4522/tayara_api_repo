@@ -9,8 +9,6 @@ import (
 // HashChainZero is the prev_hash of the first message in a conversation.
 const HashChainZero = "0000000000000000000000000000000000000000000000000000000000000000"
 
-// HashChainStep computes one tamper-evident link: SHA-256 over the previous hash and the
-// supplied parts, joined with a NUL separator so field boundaries cannot be forged.
 func HashChainStep(prev string, parts ...string) string {
 	if prev == "" {
 		prev = HashChainZero
@@ -24,8 +22,6 @@ func HashChainStep(prev string, parts ...string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// VerifyChain recomputes the chain over bodies (already in seq order) and reports whether the
-// final link matches want. A tampered body breaks verification.
 func VerifyChain(bodies []string, want string) bool {
 	prev := HashChainZero
 	for _, b := range bodies {

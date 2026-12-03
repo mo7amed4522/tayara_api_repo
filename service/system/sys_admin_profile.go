@@ -32,8 +32,6 @@ var SysAdminProfileServiceApp = new(SysAdminProfileServices)
 // check lives here (not in the handler) because the service is what records the attempt;
 // the handler only passes the presented key, the client ip and the request id in.
 func (sysAdminProfileServices *SysAdminProfileServices) Register(u request.SysRegisterReq, headerImage *multipart.FileHeader, providedKey, requestIP, requestID string) (userInter system.SysAdminProfile, err error) {
-	// Re-check the key: a caller that reaches the service directly (CLI, job) must not
-	// bypass the guard the route applies.
 	if err := sysAdminProfileServices.VerifyRegistrationKey(providedKey, requestIP, requestID); err != nil {
 		return userInter, err
 	}
@@ -70,7 +68,6 @@ func (sysAdminProfileServices *SysAdminProfileServices) Register(u request.SysRe
 		recordRegistrationFailure(AccountAuditReasonDBError, providedKey, requestIP, requestID)
 		return user, err
 	}
-	// Written after the insert succeeded: the row records the fact of the commit.
 	AccountAuditServiceApp.Record(AccountAuditEvent{
 		Actor:        AccountAuditActorSuperAdminKey,
 		ActorKeyHash: HashActorKey(providedKey),
@@ -186,7 +183,6 @@ func (sysAdminProfileServices *SysAdminProfileServices) ChangePassword(u *reques
 		AccountAuditServiceApp.RecordPasswordChange(AccountAuditActionAdminPasswordChange, AccountAuditTargetSystemAdmin, user.ID, AccountAuditOutcomeFailure, reason, requestIP, requestID)
 		return err
 	}
-	// After the commit: the row records the fact, not the intention.
 	AccountAuditServiceApp.RecordPasswordChange(AccountAuditActionAdminPasswordChange, AccountAuditTargetSystemAdmin, user.ID, AccountAuditOutcomeSuccess, "", requestIP, requestID)
 	return nil
 }

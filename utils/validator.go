@@ -22,7 +22,7 @@ func Init() {
 	})
 }
 
-// Validate 验证
+// Validate verifys the struct fields based on the registered validation rules.
 func Validate(req interface{}) error {
 	if err := validate.Struct(req); err != nil {
 		return err
@@ -155,7 +155,6 @@ func Verify(st interface{}, roleMap Rules) (err error) {
 		return errors.New("expect struct")
 	}
 	num := val.NumField()
-	// Traverse all fields of the structure
 	for i := 0; i < num; i++ {
 		tagVal := typ.Field(i)
 		val := val.Field(i)

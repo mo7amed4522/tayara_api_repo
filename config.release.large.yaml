@@ -18,7 +18,7 @@ jwt:
 # zap logger configuration (JSON for centralised log shipping)
 zap:
     level: info
-    format: json                          # JSON logs for log-aggregation
+    format: json                        
     prefix: "[tayara-api]"
     director: log
     show-line: true
@@ -29,8 +29,8 @@ zap:
 # redis configuration (managed cluster)
 redis:
     db: 0
-    addr: ${REDIS_ADDR:-redis.tayara.internal:6379}   # ElastiCache / Redis Cloud
-    password: ${REDIS_PASSWORD}           # TLS/auth (from env)
+    addr: ${REDIS_ADDR:-redis.tayara.internal:6379}  
+    password: ${REDIS_PASSWORD}           
 
 # mongo configuration (managed Atlas cluster for the payment ledger)
 mongo:
@@ -45,13 +45,13 @@ mongo:
     connect-timeout-ms: 10000
     is-zap: true
     hosts:
-        - host: "cluster0.xxxxx.mongodb.net"          # Atlas
+        - host: "cluster0.xxxxx.mongodb.net"          
           port: "27017"
 
 # email configuration (SES / SendGrid with verified domain)
 email:
     to: admin@tayara.com
-    port: 587                             # SES: 587/TLS or 465/SSL
+    port: 587                             
     from: noreply@tayara.com
     host: ${SMTP_HOST:-email-smtp.eu-west-1.amazonaws.com}
     is-ssl: true
@@ -61,15 +61,15 @@ email:
 # system configuration
 system:
     env: release
-    addr: 8888                            # Each replica binds this; LB terminates TLS
+    addr: 8888                            
     db-type: mysql
-    oss-type: cloudflare-r2               # Large scale: media on Cloudflare R2 (custom domain)
+    oss-type: cloudflare-r2               
     use-redis: true
-    use-mongo: true                       # Payment ledger enabled
+    use-mongo: true                       
     use-multipoint: true
     iplimit-count: 150000
     iplimit-time: 3600
-    super-admin-key: ${SUPER_ADMIN_KEY}               # required to register platform admins
+    super-admin-key: ${SUPER_ADMIN_KEY}               
 
 # captcha configuration
 captcha:
@@ -81,7 +81,7 @@ captcha:
 
 # mysql connect configuration (managed RDS/Aurora, multi-AZ)
 mysql:
-    path: ${MYSQL_HOST:-db.tayara.internal}           # RDS / Aurora endpoint
+    path: ${MYSQL_HOST:-db.tayara.internal}           
     port: "3306"
     config: charset=utf8mb4&parseTime=True&loc=Local&tls=true
     db-name: ${MYSQL_DB:-tayara}
@@ -142,15 +142,13 @@ autocode:
     web-form: /view
     web-table: /view
 
-# cloudflare-r2 object storage configuration (ACTIVE at large scale - custom domain)
-# R2 is S3-compatible; the upload util uses the AWS SDK against the R2 S3 API endpoint.
 cloudflare-r2:
-    bucket: ${R2_BUCKET:-tayara-media}          # R2 bucket name
-    base-url: ${R2_PUBLIC_URL:-media.tayara.com} # public URL / custom domain (no scheme)
-    path: ${R2_PATH:-uploads}                   # object key prefix
-    account-id: ${R2_ACCOUNT_ID}                # Cloudflare account id
-    access-key-id: ${R2_ACCESS_KEY_ID}          # R2 access key id
-    secret-access-key: ${R2_SECRET_ACCESS_KEY}  # R2 secret access key
+    bucket: ${R2_BUCKET:-tayara-media}          
+    base-url: ${R2_PUBLIC_URL:-media.tayara.com} 
+    path: ${R2_PATH:-uploads}                   
+    account-id: ${R2_ACCOUNT_ID}                
+    access-key-id: ${R2_ACCESS_KEY_ID}          
+    secret-access-key: ${R2_SECRET_ACCESS_KEY}  
 
 aliyun-oss:
     endpoint: oss-cn-hangzhou.aliyuncs.com
@@ -176,7 +174,7 @@ aws-s3:
     disable-ssl: false
     secret-id: ${AWS_ACCESS_KEY_ID}
     secret-key: ${AWS_SECRET_ACCESS_KEY}
-    base-url: ${MEDIA_CDN_DOMAIN:-https://media.tayara.com}   # CloudFront origin
+    base-url: ${MEDIA_CDN_DOMAIN:-https://media.tayara.com}   
     path-prefix: /uploads
 
 hua-wei-obs:
@@ -298,21 +296,21 @@ travel:
 # Real-time support chat (Kafka transport). Chat itself works without Kafka:
 # messages are persisted first; Kafka only carries them to connected clients.
 support:
-    enabled: true                        # master switch for the whole support module
+    enabled: true                        
     kafka:
-        enabled: true                    # release: enabled; brokers and credentials from env
-        brokers:                         # env-injected in release configs
+        enabled: true                   
+        brokers:                         
             - ${KAFKA_BROKERS:-localhost:9092}
         client-id: tayara-api
-        required-acks: all               # all | leader | none
+        required-acks: all              
         topics:
             chat-messages: tayara.support.chat.messages.v1
-            chat-events: tayara.support.chat.events.v1        # assignment / review / vote
+            chat-events: tayara.support.chat.events.v1        
             chat-messages-dlq: tayara.support.chat.messages.dlq.v1
-            presence: tayara.support.presence.v1              # transitions only
-        consumer-group: tayara-support-chat                   # audit consumers
-        fanout-group-prefix: tayara-support-fanout            # + instance id, one group per replica
-        auto-create-topics: false        # never let the app create topics implicitly
+            presence: tayara.support.presence.v1              
+        consumer-group: tayara-support-chat                   
+        fanout-group-prefix: tayara-support-fanout            
+        auto-create-topics: false        
         retry:
             max-attempts: 5
             initial-backoff-ms: 200
@@ -333,7 +331,7 @@ support:
             insecure-skip-verify: false
         sasl:
             enabled: false
-            mechanism: scram-sha512      # plain | scram-sha256 | scram-sha512
+            mechanism: scram-sha512      
             username: ${KAFKA_SASL_USERNAME:-}
             password: ${KAFKA_SASL_PASSWORD:-}
     chat:
@@ -342,10 +340,10 @@ support:
         welcome-message-ar: "مرحباً! شكراً لتواصلك — سيرد عليك أحد مختصي الدعم قريباً."
         max-message-bytes: 4000
         page-size: 50
-        hash-chain-enabled: true         # false = still append-only, but no tamper-evidence chain
-        require-faq-before-chat: true    # customer sees the Q&A entry before entering chat
+        hash-chain-enabled: true         
+        require-faq-before-chat: true    
         quality-can-read-all: true
-        vote-change-policy: append       # only supported value
+        vote-change-policy: append       
         rate-limit:
             per-10s: 5
             per-hour: 200
@@ -356,42 +354,42 @@ support:
             escalate-after-minutes-unanswered: 30
         attachments:
             enabled: true
-            max-file-bytes: 10485760     # MUST stay <= utils/upload/local.go's 10 MiB hard cap
+            max-file-bytes: 10485760     
             max-files-per-message: 5
             max-total-bytes-per-message: 20971520
-            allowed-mime:                # extension must agree with the sniffed type
+            allowed-mime:                
                 - image/jpeg
                 - image/png
                 - image/webp
                 - image/gif
                 - application/pdf
-            orphan-cleanup-hours: 24     # 0 disables the sweeper
-            thumbnail-width: 0           # 0 = thumbnails disabled (v1 has no image processor)
+            orphan-cleanup-hours: 24     
+            thumbnail-width: 0           
     presence:
         enabled: true
-        heartbeat-interval-seconds: 15   # SSE comment frames + Redis refresh
-        ttl-seconds: 45                  # 3x heartbeat: two missed refreshes => offline
-        away-after-seconds: 0            # 0 = "away" not emitted in v1
-        last-seen-flush-seconds: 60      # batched append cadence
+        heartbeat-interval-seconds: 15   
+        ttl-seconds: 45                  
+        away-after-seconds: 0            
+        last-seen-flush-seconds: 60     
         last-seen-display: true
-        hide-last-seen-for-roles: []     # e.g. [support]; applied server-side
+        hide-last-seen-for-roles: []     
         batch-read-max-ids: 50
     admin:
-        settings-section: support        # base_system_setting section holding runtime overrides
+        settings-section: support       
         allow-welcome-text-edit: true
         allow-chat-toggle: true
         allow-allowed-roles-edit: true
-        allow-attachment-limits-edit: true   # size/mime limits only, never the storage backend
+        allow-attachment-limits-edit: true   
         require-change-reason: false
         max-welcome-message-bytes: 1000
     push:
-        enabled: true                    # release: offline delivery on
-        collapse-window-seconds: 60     # larger deployment: collapse longer to survive fan-out bursts
+        enabled: true                    
+        collapse-window-seconds: 60     
         max-preview-bytes: 140
         max-title-bytes: 60
-        silent-for-roles: [support, quality]   # data-only push when presence is unknown
+        silent-for-roles: [support, quality]   
         retry:
-            max-attempts: 3              # reuses the support.kafka.retry backoff shape
+            max-attempts: 3              
         fcm:
             credentials-file: ${FCM_CREDENTIALS_FILE:-}
             project-id: ${FCM_PROJECT_ID:-}

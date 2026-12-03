@@ -17,12 +17,10 @@ func (g *Auth) GenSecret() string {
 		dictionary = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 		bytes      = make([]byte, 16)
 	)
-
 	_, _ = rand.Read(bytes)
 	for k, v := range bytes {
 		bytes[k] = dictionary[v%byte(len(dictionary))]
 	}
-
 	return strings.ToUpper(string(bytes))
 }
 
@@ -71,27 +69,13 @@ func (g *Auth) toUint32(bytes []byte) uint32 {
 }
 
 func (g *Auth) oneTimePassword(key []byte, value []byte) uint32 {
-	// sign the value using HMAC-SHA1
 	hmacSha1 := hmac.New(sha1.New, key)
 	hmacSha1.Write(value)
 	hash := hmacSha1.Sum(nil)
-
-	// We're going to use a subset of the generated hash.
-	// Using the last nibble (half-byte) to choose the index to start from.
-	// This number is always appropriate as it's maximum decimal 15, the hash will
-	// have the maximum index 19 (20 bytes of SHA1) and we need 4 bytes.
 	offset := hash[len(hash)-1] & 0x0F
-
-	// get a 32-bit (4-byte) chunk from the hash starting at offset
 	hashParts := hash[offset : offset+4]
-
-	// ignore the most significant bit as per RFC 4226
 	hashParts[0] = hashParts[0] & 0x7F
 	number := g.toUint32(hashParts)
-
-	// size to 6 digits
-	// one million is the first number with 7 digits so the remainder
-	// of the division will always return < 7 digits
 	pwd := number % 1000000
 	return pwd
 }

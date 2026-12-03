@@ -6,7 +6,6 @@ import (
 )
 
 // LogAccess writes an append-only document-access audit record. Every read/download of a
-// traveler or booking document routes here so access is always traceable (PRD compliance).
 func LogAccess(db *gorm.DB, bookingID uint, docID *uint, actorType string, actorID uint, action, detail string) {
 	if db == nil {
 		return

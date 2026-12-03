@@ -32,7 +32,6 @@ func (a *PackageEnter) Parse(filename string, writer io.Writer) (file *ast.File,
 }
 
 func (a *PackageEnter) Rollback(file *ast.File) error {
-	// No need to roll back
 	return nil
 }
 

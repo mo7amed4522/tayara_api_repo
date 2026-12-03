@@ -12,7 +12,6 @@ import (
 
 const defaultOpenAIBaseURL = "https://api.openai.com/v1"
 
-// openAIClient talks to any OpenAI-compatible /chat/completions endpoint.
 type openAIClient struct {
 	cfg  Config
 	http *http.Client

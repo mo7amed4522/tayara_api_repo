@@ -13,7 +13,7 @@ import (
 	"go.uber.org/zap"
 )
 
-var MinioClient *Minio // 优It improves performance, but does not support dynamic configuration.
+var MinioClient *Minio // YouIt improves performance, but does not support dynamic configuration.
 
 type Minio struct {
 	Client *minio.Client
@@ -24,7 +24,6 @@ func GetMinio(endpoint, accessKeyID, secretAccessKey, bucketName string, useSSL 
 	if MinioClient != nil {
 		return MinioClient, nil
 	}
-	// Initialize minio client object.
 	minioClient, err := minio.New(endpoint, &minio.Options{
 		Creds:  credentials.NewStaticV4(accessKeyID, secretAccessKey, ""),
 		Secure: useSSL, // Set to true if using https
@@ -32,10 +31,8 @@ func GetMinio(endpoint, accessKeyID, secretAccessKey, bucketName string, useSSL 
 	if err != nil {
 		return nil, err
 	}
-	// Try creating a bucket
 	err = minioClient.MakeBucket(context.Background(), bucketName, minio.MakeBucketOptions{})
 	if err != nil {
-		// Check to see if we already own this bucket (which happens if you run this twice)
 		exists, errBucketExists := minioClient.BucketExists(context.Background(), bucketName)
 		if errBucketExists == nil && exists {
 			// log.Printf("We already own %s\n", bucketName)
@@ -56,24 +53,19 @@ func (m *Minio) UploadFileWithPath(file *multipart.FileHeader, customPath string
 	if err != nil {
 		return "", "", errors.New("function GetMinio() failed, err:" + err.Error())
 	}
-
 	filename := fmt.Sprintf("%d%s", time.Now().Unix(), file.Filename)
-
-	// Determine the key to use
 	var key string
 	if customPath != "" {
 		key = customPath + "/" + filename
 	} else {
 		key = filename
 	}
-
 	f, openError := file.Open()
 	if openError != nil {
 		global.GVA_LOG.Error("function file.Open() failed", zap.Any("err", openError.Error()))
 		return "", "", errors.New("function file.Open() failed, err:" + openError.Error())
 	}
 	defer f.Close() // Create file defer Close
-
 	_, err = client.Client.PutObject(context.Background(), global.GVA_CONFIG.Minio.BucketName, key, f, file.Size, minio.PutObjectOptions{ContentType: "application/octet-stream"})
 	if err != nil {
 		global.GVA_LOG.Error("function PutObject failed", zap.Any("err", err.Error()))
@@ -85,8 +77,6 @@ func (m *Minio) UploadFileWithPath(file *multipart.FileHeader, customPath string
 func (m *Minio) DeleteFile(key string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second*5)
 	defer cancel()
-
-	// Delete the object from MinIO
 	err := m.Client.RemoveObject(ctx, m.bucket, key, minio.RemoveObjectOptions{})
 	return err
 }

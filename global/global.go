@@ -21,20 +21,20 @@ import (
 )
 
 var (
-	GVA_DB                  *gorm.DB
-	GVA_DBList              map[string]*gorm.DB
-	GVA_REDIS               redis.UniversalClient
-	GVA_REDISList           map[string]redis.UniversalClient
-	GVA_MONGO               *qmgo.QmgoClient
-	GVA_CONFIG              config.Server
-	GVA_VP                  *viper.Viper
-	GVA_LOG                 *zap.Logger
-	GVA_Timer               timer.Timer = timer.NewTimerTask()
-	GVA_Concurrency_Control             = &singleflight.Group{}
-	GVA_ROUTERS             gin.RoutesInfo
-	GVA_ACTIVE_DBNAME       *string
-	BlackCache              local_cache.Cache
-	lock                    sync.RWMutex
+	GVA_DB                  *gorm.DB                                                 // Global database connection
+	GVA_DBList              map[string]*gorm.DB                                      // Global database connection list
+	GVA_REDIS               redis.UniversalClient                                    // Global Redis client
+	GVA_REDISList           map[string]redis.UniversalClient                         // Global Redis client list
+	GVA_MONGO               *qmgo.QmgoClient                                         // Global MongoDB client
+	GVA_CONFIG              config.Server                                            // Global configuration
+	GVA_VP                  *viper.Viper                                             // Global Viper instance for configuration management
+	GVA_LOG                 *zap.Logger                                              // Global logger
+	GVA_Timer               timer.Timer                      = timer.NewTimerTask()  // Global timer for scheduled tasks
+	GVA_Concurrency_Control                                  = &singleflight.Group{} // Global concurrency control group
+	GVA_ROUTERS             gin.RoutesInfo                                           // Global router information
+	GVA_ACTIVE_DBNAME       *string                                                  // Global active database name
+	BlackCache              local_cache.Cache                                        // Global local cache for blacklisting
+	lock                    sync.RWMutex                                             // Read-write lock for thread-safe access to global variables
 )
 
 // GetGlobalDBByDBName Retrieves databases from the database list by name

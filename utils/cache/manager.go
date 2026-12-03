@@ -110,10 +110,6 @@ func GetWithLoader[T any](key string, loader func() (T, int64, error), ttl time.
 		return value, err
 	})
 }
-
-// GetOrLoadJSON retrieves a JSON-serializable value from L1 or Redis, loading it
-// once per key on a cache miss. Values are JSON-round-tripped before being
-// stored locally so L1 and L2 contain the same independently-owned value.
 func GetOrLoadJSON[T any](ctx context.Context, key string, ttl time.Duration, loader func() (T, error)) (T, bool, error) {
 	var zero T
 	if loader == nil {

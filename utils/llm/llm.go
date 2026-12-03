@@ -18,13 +18,10 @@ type Usage struct {
 	TotalTokens      int `json:"totalTokens"`
 }
 
-// Client one text completion call. Implementations must respect ctx deadlines.
 type Client interface {
 	Complete(ctx context.Context, system string, user string) (text string, usage Usage, err error)
 }
 
-// Config everything a provider needs. Provider selects the implementation; the remaining fields
-// are provider-specific but share the OpenAI-compatible shape for the shipped provider.
 type Config struct {
 	Provider    string
 	Model       string
@@ -36,9 +33,7 @@ type Config struct {
 }
 
 var (
-	// ErrNotConfigured the provider or API key is missing: the caller should fall back to rules.
 	ErrNotConfigured = errors.New("llm: provider is not configured")
-	// ErrEmptyResponse the provider answered successfully but without content.
 	ErrEmptyResponse = errors.New("llm: provider returned an empty completion")
 )
 
@@ -72,8 +67,6 @@ func ConfigFrom(provider, model, apiKey, baseURL string, timeoutSeconds, maxRetr
 	}
 }
 
-// NewClient is the provider factory. It supports OpenAI-compatible chat-completions APIs
-// (OpenAI, Azure-OpenAI gateways, OpenRouter, Groq, Together, vLLM/Ollama proxies).
 func NewClient(cfg Config) (Client, error) {
 	switch strings.ToLower(strings.TrimSpace(cfg.Provider)) {
 	case "", "none", "disabled":
@@ -85,8 +78,6 @@ func NewClient(cfg Config) (Client, error) {
 	}
 }
 
-// withRetry runs fn up to maxRetries extra times with exponential backoff on retryable failures,
-// honouring the context deadline. Non-retryable provider errors return immediately.
 func withRetry(ctx context.Context, maxRetries int, fn func() (string, Usage, error)) (string, Usage, error) {
 	if maxRetries < 0 {
 		maxRetries = 0

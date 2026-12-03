@@ -4,17 +4,12 @@ package utils
 func Intersect(slice1, slice2 []int) []int {
 	intersectMap := make(map[int]bool)
 	var intersection []int
-
-	// Traverse the first slice, record each element
 	for _, value := range slice1 {
 		intersectMap[value] = true
 	}
-
-	// Traverse the second slice, check if the element is in the map
 	for _, value := range slice2 {
 		if _, exists := intersectMap[value]; exists {
 			intersection = append(intersection, value)
-			// Delete elements from the map to avoid duplicate addition
 			delete(intersectMap, value)
 		}
 	}

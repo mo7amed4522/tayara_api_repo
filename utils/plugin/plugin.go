@@ -10,9 +10,6 @@ const (
 
 // Plugin Plug-in mode interface
 type Plugin interface {
-	// Register Register Router
 	Register(group *gin.RouterGroup)
-
-	// RouterPath User returns to the registration route
 	RouterPath() string
 }

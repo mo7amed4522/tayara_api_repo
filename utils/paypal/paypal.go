@@ -21,24 +21,13 @@ import (
 	"github.com/mo7amed4522/tayara_api/global"
 )
 
-// PayPal Orders v2 client (AUTHORIZE intent + manual capture), matching the Stripe payment flow:
-// the buyer approves on PayPal, the verified webhook authorizes the order, and the admin captures.
-// No card or bank data ever reaches this server — only PayPal order/authorization ids.
-//
-// Secrets come from config.yaml (populated by the environment). Nothing here logs credentials.
 const (
-	// SandboxBaseURL is the PayPal sandbox REST endpoint.
 	SandboxBaseURL = "https://api-m.sandbox.paypal.com"
-	// LiveBaseURL is the PayPal live REST endpoint.
-	LiveBaseURL = "https://api-m.paypal.com"
-
-	httpTimeout  = 20 * time.Second
-	maxBodyBytes = 1 << 20
-
-	// RateScale is the fixed-point scale of FXRatePPM: 1_000_000 == 1:1.
-	RateScale = int64(1_000_000)
-	// maxFXRatePPM bounds a configured rate at 100:1 so a config typo cannot overcharge.
-	maxFXRatePPM = 100 * RateScale
+	LiveBaseURL    = "https://api-m.paypal.com"
+	httpTimeout    = 20 * time.Second
+	maxBodyBytes   = 1 << 20
+	RateScale      = int64(1_000_000)
+	maxFXRatePPM   = 100 * RateScale
 )
 
 // OrderView is the subset of a PayPal order this integration uses.
@@ -49,25 +38,18 @@ type OrderView struct {
 	AuthorizationID string // set once the order was authorized
 	CaptureID       string // set once the authorization was captured
 	AmountMinor     int64  // order amount in minor units
-	Currency        string
-	// ChargeAmount/ChargeCurrency are what we asked PayPal to charge; FXRatePPM is the
-	// booking->charge rate snapshot in parts per million (RateScale == 1:1).
-	ChargeAmount   int64
-	ChargeCurrency string
-	FXRatePPM      int64
+	Currency        string // order currency (uppercase ISO 4217)
+	ChargeAmount    int64  // the amount PayPal will charge in minor units
+	ChargeCurrency  string // the currency PayPal will charge (uppercase ISO 4217)
+	FXRatePPM       int64  // the FX rate applied to convert the booking currency to the charged currency, in parts per million
 }
 
-// ChargePlan is what PayPal will charge for a booking currency: the booking currency itself when
-// PayPal supports it, otherwise the configured settlement currency at the configured rate.
 type ChargePlan struct {
 	AmountMinor int64
 	Currency    string
 	FXRatePPM   int64
 }
 
-// PlanCharge resolves the charged amount and currency for a booking. The rate comes only from
-// config (admin-maintained), never from the client, and the result is snapshotted on the payment
-// so the webhook can verify the exact amount that was charged.
 func PlanCharge(amountMinor int64, currency string) (*ChargePlan, error) {
 	if amountMinor <= 0 {
 		return nil, errors.New("payment amount must be greater than zero")
@@ -102,7 +84,6 @@ func PlanCharge(amountMinor int64, currency string) (*ChargePlan, error) {
 	if ratePPM <= 0 || ratePPM > maxFXRatePPM {
 		return nil, fmt.Errorf("paypal fx rate for %s is out of range", cur)
 	}
-	// half-up integer rounding keeps the charge exact and reproducible from the snapshot
 	charge := (amountMinor*ratePPM + RateScale/2) / RateScale
 	if charge <= 0 {
 		return nil, fmt.Errorf("paypal amount for %s rounds to zero", cur)
@@ -125,45 +106,34 @@ func fxRate(rates map[string]float64, currency string) (float64, bool) {
 
 var httpClient = &http.Client{Timeout: httpTimeout}
 
-// supportedCurrencies are the fiat currencies the PayPal REST API accepts. AED is deliberately
-// absent (PayPal does not support it), so an AED booking cannot be charged through PayPal and is
-// rejected instead of being silently converted at a guessed rate.
 var supportedCurrencies = map[string]bool{
 	"AUD": true, "BRL": true, "CAD": true, "CNY": true, "CZK": true, "DKK": true, "EUR": true,
 	"HKD": true, "HUF": true, "ILS": true, "JPY": true, "MYR": true, "MXN": true, "TWD": true,
 	"NZD": true, "NOK": true, "PHP": true, "PLN": true, "GBP": true, "RUB": true, "SGD": true,
 	"SEK": true, "CHF": true, "THB": true, "USD": true,
 }
-
 var zeroDecimalCurrencies = map[string]bool{"HUF": true, "JPY": true, "TWD": true}
 
-// Enabled reports whether PayPal has usable API credentials.
 func Enabled() bool {
 	c := global.GVA_CONFIG.Payment.PayPal
 	return c.Enabled &&
 		strings.TrimSpace(c.ClientID) != "" &&
 		strings.TrimSpace(c.ClientSecret) != ""
 }
-
-// SupportedCurrency reports whether PayPal can charge in the given currency.
 func SupportedCurrency(currency string) bool {
 	return supportedCurrencies[strings.ToUpper(strings.TrimSpace(currency))]
 }
-
 func baseURL() (string, error) {
 	u := strings.TrimSpace(global.GVA_CONFIG.Payment.PayPal.BaseURL)
 	if u == "" {
 		u = SandboxBaseURL
 	}
 	u = strings.TrimRight(u, "/")
-	// Refuse anything but TLS: credentials and payment handles must never travel in clear text.
 	if !strings.HasPrefix(strings.ToLower(u), "https://") {
 		return "", errors.New("paypal base url must use https")
 	}
 	return u, nil
 }
-
-// --- OAuth2 client-credentials token (cached until shortly before it expires) ---
 
 var (
 	tokenMu    sync.Mutex
@@ -224,8 +194,6 @@ func accessToken(ctx context.Context) (string, error) {
 }
 
 // --- Orders ---
-
-// CreateOrder opens an AUTHORIZE order for a booking and returns its buyer approval link.
 func CreateOrder(ctx context.Context, bookingID uint, bookingCode string, amountMinor int64, currency string) (*OrderView, error) {
 	if !Enabled() {
 		return nil, errors.New("paypal is not configured")
@@ -369,11 +337,6 @@ func RefundOrder(ctx context.Context, orderID string, amountMinor *int64, reason
 	}
 	return out.ID, nil
 }
-
-// --- Webhook verification ---
-
-// VerifyWebhook validates a webhook call with PayPal's verify-webhook-signature API. The raw
-// payload is part of the signed message, so it must be passed unmodified.
 func VerifyWebhook(headers http.Header, payload []byte) error {
 	c := global.GVA_CONFIG.Payment.PayPal
 	webhookID := strings.TrimSpace(c.WebhookID)
@@ -418,10 +381,6 @@ func VerifyWebhook(headers http.Header, payload []byte) error {
 	}
 	return nil
 }
-
-// --- amounts ---
-
-// FormatAmount renders minor units as the decimal string PayPal expects.
 func FormatAmount(amountMinor int64, currency string) string {
 	if zeroDecimalCurrencies[strings.ToUpper(strings.TrimSpace(currency))] {
 		return strconv.FormatInt(amountMinor, 10)
@@ -437,9 +396,6 @@ func FormatAmount(amountMinor int64, currency string) string {
 	}
 	return out
 }
-
-// ParseAmount converts a PayPal decimal amount string back to minor units, rejecting anything
-// that is not a plain non-negative amount so a webhook can never widen the charged amount.
 func ParseAmount(value, currency string) (int64, error) {
 	v := strings.TrimSpace(value)
 	if v == "" {
@@ -488,8 +444,6 @@ func ParseAmount(value, currency string) (int64, error) {
 	}
 	return whole*100 + cents, nil
 }
-
-// --- transport ---
 
 func applicationContext() map[string]string {
 	c := global.GVA_CONFIG.Payment.PayPal

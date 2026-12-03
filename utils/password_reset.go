@@ -65,7 +65,6 @@ func SendPasswordResetEmail(to, subject, body string) {
 	if to == "" {
 		return
 	}
-	// Best-effort: email plugin may not be configured in all environments.
 	global.GVA_LOG.Info("password reset email",
 		zap.String("to", to),
 		zap.String("subject", subject),
