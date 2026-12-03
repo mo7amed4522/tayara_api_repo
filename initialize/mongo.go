@@ -21,17 +21,22 @@ var Mongo = new(mongo)
 type (
 	mongo struct{}
 	Index struct {
-		V    any      `bson:"v"`
-		Ns   any      `bson:"ns"`
-		Key  []bson.E `bson:"key"`
-		Name string   `bson:"name"`
+		V                  any      `bson:"v"`
+		Ns                 any      `bson:"ns"`
+		Key                []bson.E `bson:"key"`
+		Name               string   `bson:"name"`
+		ExpireAfterSeconds *int32   `bson:"expireAfterSeconds"`
 	}
 )
 
 func (m *mongo) Indexes(ctx context.Context) error {
+	if err := m.removeInvalidPaymentEventTTLIndexes(ctx); err != nil {
+		return err
+	}
+
 	// table name: index list column: "table name": [][]string{{"index1", "index2"}}
 	indexMap := map[string][][]string{
-		"payment_events": {{"payment_id"}, {"type"}, {"payment_id", "at"}},
+		"payment_events": {{"type"}, {"payment_id", "at"}},
 		"payment_states": {{"_id"}},
 	}
 	for collection, indexes := range indexMap {
@@ -39,6 +44,20 @@ func (m *mongo) Indexes(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+	}
+
+	paymentEvents := global.GVA_MONGO.Database.Collection("payment_events")
+	if err := paymentEvents.CreateOneIndex(ctx, options.IndexModel{
+		Key:          []string{"payment_id"},
+		IndexOptions: option.Index().SetName("payment_id_1"),
+	}); err != nil {
+		return errors.Wrap(err, "failed to create payment_events payment_id index")
+	}
+	if err := paymentEvents.CreateOneIndex(ctx, options.IndexModel{
+		Key:          []string{"at"},
+		IndexOptions: option.Index().SetExpireAfterSeconds(86400).SetName("at_ttl"),
+	}); err != nil {
+		return errors.Wrap(err, "failed to create payment_events at TTL index")
 	}
 	return nil
 }
@@ -70,6 +89,37 @@ func (m *mongo) Initialization() error {
 	err = m.Indexes(ctx)
 	if err != nil {
 		return err
+	}
+	return nil
+}
+
+func (m *mongo) removeInvalidPaymentEventTTLIndexes(ctx context.Context) error {
+	collection, err := global.GVA_MONGO.Database.Collection("payment_events").CloneCollection()
+	if err != nil {
+		return errors.Wrap(err, "failed to get payment_events collection")
+	}
+	list, err := collection.Indexes().List(ctx)
+	if err != nil {
+		return errors.Wrap(err, "failed to list payment_events indexes")
+	}
+	var indexes []Index
+	if err := list.All(ctx, &indexes); err != nil {
+		return errors.Wrap(err, "failed to read payment_events indexes")
+	}
+
+	for _, index := range indexes {
+		if index.ExpireAfterSeconds == nil {
+			continue
+		}
+		if index.Name == "at_ttl" &&
+			len(index.Key) == 1 &&
+			index.Key[0].Key == "at" &&
+			*index.ExpireAfterSeconds == 86400 {
+			continue
+		}
+		if _, err := collection.Indexes().DropOne(ctx, index.Name); err != nil {
+			return errors.Wrapf(err, "failed to drop invalid TTL index [%s]", index.Name)
+		}
 	}
 	return nil
 }
@@ -135,7 +185,6 @@ func (m *mongo) CreateIndexes(ctx context.Context, name string, indexes [][]stri
 			err = global.GVA_MONGO.Database.Collection(name).CreateOneIndex(ctx, options.IndexModel{
 				Key:          v1,
 				IndexOptions: option.Index().SetName(utils.MD5V([]byte(k1))),
-				// IndexOptions: option.Index().SetName(utils.MD5V([]byte(k1))).SetExpireAfterSeconds(86400), // SetExpireAfterSeconds(86400) set the index expiration time, 86400 = 1 day
 			})
 			if err != nil {
 				return errors.Wrapf(err, "failed to create index [%s]!", k1)
@@ -143,9 +192,7 @@ func (m *mongo) CreateIndexes(ctx context.Context, name string, indexes [][]stri
 			return nil
 		}
 		err = global.GVA_MONGO.Database.Collection(name).CreateOneIndex(ctx, options.IndexModel{
-			Key:          v1,
-			IndexOptions: option.Index().SetExpireAfterSeconds(86400),
-			// IndexOptions: option.Index().SetName(utils.MD5V([]byte(k1))).SetExpireAfterSeconds(86400), // SetExpireAfterSeconds(86400) set the index expiration time(seconds), 86400 = 1 day
+			Key: v1,
 		})
 		if err != nil {
 			return errors.Wrapf(err, "failed to create index [%s]!", k1)

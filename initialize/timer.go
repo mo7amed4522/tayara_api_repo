@@ -35,7 +35,7 @@ func Timer() {
 
 	registered := 0
 	for _, job := range jobs {
-		if !job.Active() {
+		if !job.Enabled {
 			global.GVA_LOG.Info("scheduled task disabled", zap.String("task", job.Key))
 			continue
 		}

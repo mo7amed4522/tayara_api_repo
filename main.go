@@ -30,32 +30,20 @@ func main() {
 	global.GVA_LOG = core.Zap() // Initialize zap log library
 	zap.ReplaceGlobals(global.GVA_LOG)
 
-	// Security guard: require a strong JWT signing key outside local dev so a weak or
-	// default key (e.g. the committed "tayar") can never be deployed silently. initdb
-	// replaces the key with a random UUID on first run; this catches deployments that
-	// skip that step and would otherwise mint forgeable admin/user/agent tokens.
 	if err := validateJWTSigningKey(); err != nil {
 		panic(err)
 	}
-	// Fail closed when AES_KEY is missing or the wrong length: the process must not
-	// start with a placeholder or empty AES key.
-	utils.MustLoadAESKey()
-	// PH1-7: document download links are HMAC-signed. A missing SIGNED_URL_KEY stops the
-	// boot outside local/develop instead of falling back to a shared placeholder secret.
+	utils.MustLoadAESKey(global.GVA_VP.GetString("security.aes-key"))
 	signedurl.MustLoadKey()
 	initialize.Firebase()
 	global.GVA_DB = initialize.Gorm() // Initialize MySQL for Tayara project
 	initialize.Timer()                // Initialize cron (global.GVA_Timer)
-	// Cron shutdown is part of the same wiring: stop the scheduler before the DB connection closes
-	// so in-flight sweeps finish against a live database.
 	defer initialize.ShutdownTimer()
 	utils.Init()
 	initialize.Redis()
 	initialize.Support() // Kafka transport + SSE fanout (non-fatal; boot continues without a broker)
 	defer initialize.ShutdownSupport()
 	initialize.DBList()
-	// MongoDB (qmgo) powers the payment ledger. Non-fatal: the app still boots if Mongo is
-	// not configured, but payment lifecycle relies on it, so it must be up in production.
 	if err := initialize.Mongo.Initialization(); err != nil {
 		global.GVA_LOG.Error("mongodb initialization failed", zap.Error(err))
 	}
