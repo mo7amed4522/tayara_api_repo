@@ -21,11 +21,11 @@ var Mongo = new(mongo)
 type (
 	mongo struct{}
 	Index struct {
-		V                  any      `bson:"v"`
-		Ns                 any      `bson:"ns"`
-		Key                []bson.E `bson:"key"`
-		Name               string   `bson:"name"`
-		ExpireAfterSeconds *int32   `bson:"expireAfterSeconds"`
+		V                  any      `bson:"v"`                  // Index version
+		Ns                 any      `bson:"ns"`                 // Namespace (database.collection)
+		Key                []bson.E `bson:"key"`                // Index key fields
+		Name               string   `bson:"name"`               // Index name
+		ExpireAfterSeconds *int32   `bson:"expireAfterSeconds"` // TTL index expiration time in seconds
 	}
 )
 

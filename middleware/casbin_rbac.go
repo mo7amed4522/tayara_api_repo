@@ -34,8 +34,6 @@ var casbinEnforcer = func() *casbin.SyncedCachedEnforcer {
 // with a logged error, never a silent allow and never a panic.
 func CasbinHandler() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Identity comes from the guard-installed principal (PH1-3): a request
-		// that never passed a guard has authority 0 and is denied below.
 		role, known := constants.RoleForAuthority(utils.GetPrincipalAuthorityID(c))
 		if !known {
 			c.AbortWithStatusJSON(http.StatusForbidden, response.Response{
@@ -51,8 +49,6 @@ func CasbinHandler() gin.HandlerFunc {
 
 		e := casbinEnforcer()
 		if e == nil {
-			// N7: a failed adapter init leaves the enforcer nil (PH2-12 owns the
-			// root cause). Fail closed with 500 instead of dereferencing it.
 			global.GVA_LOG.Error("casbin enforcer unavailable; refusing request",
 				zap.String("path", obj), zap.String("method", act), zap.String("role", role))
 			c.AbortWithStatusJSON(http.StatusInternalServerError, response.Response{
@@ -65,8 +61,6 @@ func CasbinHandler() gin.HandlerFunc {
 
 		allowed, err := e.Enforce(role, obj, act)
 		if err != nil {
-			// An enforcement error is not a permission decision: log it and fail
-			// closed with 500 so it pages instead of looking like a 403.
 			global.GVA_LOG.Error("casbin enforce failed; refusing request",
 				zap.Error(err), zap.String("path", obj), zap.String("method", act), zap.String("role", role))
 			c.AbortWithStatusJSON(http.StatusInternalServerError, response.Response{

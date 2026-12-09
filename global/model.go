@@ -7,7 +7,7 @@ import (
 )
 
 type GVA_MODEL struct {
-	CreatedAt time.Time      // Created time
-	UpdatedAt time.Time      // Updated time
-	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"` // Deleted time
+	CreatedAt time.Time      `gorm:"index" json:"created_at"` // Created time
+	UpdatedAt time.Time      `gorm:"index" json:"updated_at"` // Updated time
+	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`          // Deleted time
 }

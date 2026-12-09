@@ -23,7 +23,6 @@ func BxJWTAuth() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
-
 		// Use BxJWT to parse token
 		j := utils.NewBxJWT()
 		claims, err := j.ParseToken(token)
@@ -39,9 +38,7 @@ func BxJWTAuth() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
-
 		// PH1-9: reject a customer session minted under a stale session epoch, before the
-		// refresh block so a revoked token cannot be traded for a fresh one.
 		if revoked, rerr := jwtService.SessionRejected(utils.PrincipalCustomer, claims.BaseClaims.ID, claims.SessionEpoch); rerr != nil || revoked {
 			if rerr != nil && global.GVA_LOG != nil {
 				global.GVA_LOG.Error("session revocation check failed", zap.Error(rerr))
@@ -51,13 +48,10 @@ func BxJWTAuth() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
-
 		// Set claims to context, using "bxClaims" as key
 		c.Set("bxClaims", claims)
-
 		// Directly extract user ID and set it to context, avoid duplicate parsing
 		c.Set("bxUserID", claims.BaseClaims.ID)
-
 		// Check if the token is about to expire, if so, refresh it
 		if claims.ExpiresAt.Unix()-time.Now().Unix() < claims.BufferTime {
 			dr, _ := utils.ParseDuration(global.GVA_CONFIG.JWT.ExpiresTime)
@@ -69,7 +63,6 @@ func BxJWTAuth() gin.HandlerFunc {
 			utils.SetToken(c, newToken, int(dr.Seconds()))
 		}
 		c.Next()
-
 		// Set new token to response header
 		if newToken, exists := c.Get("new-token"); exists {
 			c.Header("new-token", newToken.(string))
