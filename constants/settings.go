@@ -1,7 +1,5 @@
 package constants
 
-// System-settings section keys (PRD §6.10 System Settings). Used to group the settings API
-// response and mark which config belongs to which dashboard section.
 const (
 	SettingSectionCurrency     = "currency"
 	SettingSectionCommission   = "commission"

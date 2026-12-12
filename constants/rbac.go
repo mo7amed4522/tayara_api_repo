@@ -1,8 +1,5 @@
 package constants
 
-// Casbin role subjects. These strings are the p-subject (V0) in the casbin_rule
-// table: p, <role>, <path>, <method>. They are what CasbinHandler enforces and
-// what an operator edits through the policy API.
 const (
 	RoleCEO      = "ceo"       // every admin route, including finance
 	RoleOpsAdmin = "ops_admin" // catalog/booking/content operations, no finance

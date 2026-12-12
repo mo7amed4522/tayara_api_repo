@@ -25,15 +25,15 @@ type BxsUserProfile struct {
 	PhoneCountryCode  string     `json:"phoneCountryCode" gorm:"comment:User phone number country code"`                                            // User phone number country code
 	Phone             string     `json:"phone"  gorm:"comment:Phone"`                                                                               // Phone
 	Email             string     `json:"email"  gorm:"comment:Email"`                                                                               // Email
-	Nationality       string     `json:"nationality" form:"nationality" gorm:"size:128;index;comment:Nationality"`
-	DateOfBirth       *time.Time `json:"dateOfBirth" form:"dateOfBirth" gorm:"comment:Date of birth"`
-	KYCStatus         string     `json:"kycStatus" form:"kycStatus" gorm:"size:32;index;default:pending;comment:KYC status"`
-	TotalSpend        int64      `json:"totalSpend" form:"totalSpend" gorm:"default:0;comment:Total spend in minor units"`
-	Status            string     `json:"status" form:"status" gorm:"size:32;index;default:active;comment:Client status"`
-	BlockReason       string     `json:"blockReason" form:"blockReason" gorm:"size:500;comment:Block reason"`
-	LastLoginAt       *time.Time `json:"lastLoginAt" form:"lastLoginAt" gorm:"comment:Last login at"`
-	FirebaseUID       string     `json:"firebaseUid" gorm:"size:128;index;comment:Firebase auth UID"`                                // Firebase UID
-	AuthProvider      string     `json:"authProvider" gorm:"size:32;index;comment:Auth provider: email,google,apple,facebook,phone"` // Auth provider
+	Nationality       string     `json:"nationality" form:"nationality" gorm:"size:128;index;comment:Nationality"`                                  // Nationality
+	DateOfBirth       *time.Time `json:"dateOfBirth" form:"dateOfBirth" gorm:"comment:Date of birth"`                                               // Date of birth
+	KYCStatus         string     `json:"kycStatus" form:"kycStatus" gorm:"size:32;index;default:pending;comment:KYC status"`                        // KYC status: pending, approved, rejected
+	TotalSpend        int64      `json:"totalSpend" form:"totalSpend" gorm:"default:0;comment:Total spend in minor units"`                          // Total spend in minor units
+	Status            string     `json:"status" form:"status" gorm:"size:32;index;default:active;comment:Client status"`                            // Client status: active, blocked, deleted
+	BlockReason       string     `json:"blockReason" form:"blockReason" gorm:"size:500;comment:Block reason"`                                       // Block reason (if blocked)
+	LastLoginAt       *time.Time `json:"lastLoginAt" form:"lastLoginAt" gorm:"comment:Last login at"`                                               // Last login timestamp
+	FirebaseUID       string     `json:"firebaseUid" gorm:"size:128;index;comment:Firebase auth UID"`                                               // Firebase UID
+	AuthProvider      string     `json:"authProvider" gorm:"size:32;index;comment:Auth provider: email,google,apple,facebook,phone"`                // Auth provider
 	SessionEpoch      uint       `json:"-" gorm:"default:0;comment:Incremented on every session revocation"`
 	PasswordChangedAt *time.Time `json:"-" gorm:"comment:Last session revocation"`
 	global.GVA_MODEL
@@ -59,7 +59,6 @@ func (s *BxsUserProfile) GetUserInfo() any {
 	return *s
 }
 
-// GetSessionEpoch reports the epoch the next token for this account must carry.
 func (s *BxsUserProfile) GetSessionEpoch() uint {
 	return s.SessionEpoch
 }

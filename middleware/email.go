@@ -27,7 +27,6 @@ func ErrorToEmail() gin.HandlerFunc {
 			username = "Unknown"
 		}
 		body, _ := io.ReadAll(c.Request.Body)
-		// Rewrite the request body body back to the request body, ioutil.ReadAll will clear the data in c.Request.Body
 		c.Request.Body = io.NopCloser(bytes.NewBuffer(body))
 		record := system.SysOperationRecord{
 			Ip:     c.ClientIP(),

@@ -1,9 +1,5 @@
 package constants
 
-// API error codes (normalized across the platform). The response envelope is always
-// `{code, data, msg}`; the HTTP status mirrors the code's class (4xx client, 5xx server)
-// while the `code` field carries the machine-readable id the dashboard can switch on.
-// Keep this file the single source of truth for error semantics.
 const (
 	CodeSuccess      = 0    // success
 	CodeUnauthorized = 401  // unauthorized (invalid token, missing token, or expired token)

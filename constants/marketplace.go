@@ -1,9 +1,5 @@
 package constants
 
-// Marketplace enums (Phase 0). Companion to reason.go — these cover the travel-marketplace domain
-// that reason.go does not already define. Single source of truth for their values.
-
-// KYC status axis (user identity verification, distinct from per-traveler DocumentStatus)
 const (
 	KYCStatusNotSubmitted = "not_submitted"
 	KYCStatusPending      = "pending"
@@ -153,8 +149,6 @@ const (
 	CouponStatusExpired = "expired"
 )
 
-// RBAC authority ids carried in the JWT claims (AuthorityId). These map to the domain guard
-// groups (system/admin, manage/agent, bx/user) and drive route-authority checks centrally.
 const (
 	AuthoritySystem = 1 // platform admin (super admin)
 	AuthorityAgent  = 2 // travel agency dashboard

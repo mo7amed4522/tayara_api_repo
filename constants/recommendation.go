@@ -1,9 +1,5 @@
 package constants
 
-// Recommendation system enums (stored recommendations, audit runs and the public list).
-// Single source of truth for the values persisted in recommendation / recommendation_run.
-
-// Recommendation target types (recommendation.target_type)
 const (
 	RecommendationTargetTypePackage = "package" // catalog package
 	RecommendationTargetTypeTrip    = "trip"    // custom-trip template

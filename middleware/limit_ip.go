@@ -14,14 +14,10 @@ import (
 )
 
 type LimitConfig struct {
-	// GenerationKey Generate key based on business, the key generated below CheckOrMark is queried
 	GenerationKey func(c *gin.Context) string
-	// Check function, users can modify the specific logic, more flexible
-	CheckOrMark func(key string, expire int, limit int) error
-	// Expire key expiration time
-	Expire int
-	// Limit cycle time
-	Limit int
+	CheckOrMark   func(key string, expire int, limit int) error
+	Expire        int
+	Limit         int
 }
 
 func (l LimitConfig) LimitWithTime() gin.HandlerFunc {
@@ -36,13 +32,11 @@ func (l LimitConfig) LimitWithTime() gin.HandlerFunc {
 	}
 }
 
-// DefaultGenerationKey Default generate key
 func DefaultGenerationKey(c *gin.Context) string {
 	return "GVA_Limit" + c.ClientIP()
 }
 
 func DefaultCheckOrMark(key string, expire int, limit int) (err error) {
-	// Check if redis is enabled
 	if global.GVA_REDIS == nil {
 		return err
 	}
@@ -61,7 +55,6 @@ func DefaultLimit() gin.HandlerFunc {
 	}.LimitWithTime()
 }
 
-// SetLimitWithTime Set access count
 func SetLimitWithTime(key string, limit int, expiration time.Duration) error {
 	count, err := global.GVA_REDIS.Exists(context.Background(), key).Result()
 	if err != nil {
@@ -74,7 +67,6 @@ func SetLimitWithTime(key string, limit int, expiration time.Duration) error {
 		_, err = pipe.Exec(context.Background())
 		return err
 	} else {
-		// Count
 		if times, err := global.GVA_REDIS.Get(context.Background(), key).Int(); err != nil {
 			return err
 		} else {

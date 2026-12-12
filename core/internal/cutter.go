@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// Cutter Implements the io.Writer interface
-// Used for log cutting, strings.Join([]string{director,layout, formats..., level+".log"}, os.PathSeparator)
 type Cutter struct {
 	level        string        // Log level (debug, info, warn, error, dpanic, panic, fatal)
 	layout       string        // Time format 2006-01-02 15:04:05
@@ -50,10 +48,6 @@ func NewCutter(director string, level string, retentionDay int, options ...Cutte
 	return rotate
 }
 
-// Write satisfies the io.Writer interface. It writes to the
-// appropriate file handle that is currently being used.
-// If we have reached rotation time, the target file gets
-// automatically rotated, and also purged if necessary.
 func (c *Cutter) Write(bytes []byte) (n int, err error) {
 	c.mutex.Lock()
 	defer func() {
