@@ -15,13 +15,13 @@ definitions:
       content:
         description: Content
         type: string
-      createdAt:
+      created_at:
         description: Created time
         type: string
       title:
         description: Title
         type: string
-      updatedAt:
+      updated_at:
         description: Updated time
         type: string
       userID:
@@ -5966,7 +5966,7 @@ paths:
         type: string
       - description: Created time
         in: query
-        name: createdAt
+        name: created_at
         type: string
       - description: Title
         in: query
@@ -5974,7 +5974,7 @@ paths:
         type: string
       - description: Updated time
         in: query
-        name: updatedAt
+        name: updated_at
         type: string
       - description: Author
         in: query

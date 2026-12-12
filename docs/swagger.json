@@ -7227,7 +7227,7 @@
                     {
                         "type": "string",
                         "description": "Created time",
-                        "name": "createdAt",
+                        "name": "created_at",
                         "in": "query"
                     },
                     {
@@ -7239,7 +7239,7 @@
                     {
                         "type": "string",
                         "description": "Updated time",
-                        "name": "updatedAt",
+                        "name": "updated_at",
                         "in": "query"
                     },
                     {
@@ -7475,7 +7475,7 @@
                     "description": "Content",
                     "type": "string"
                 },
-                "createdAt": {
+                "created_at": {
                     "description": "Created time",
                     "type": "string"
                 },
@@ -7483,7 +7483,7 @@
                     "description": "Title",
                     "type": "string"
                 },
-                "updatedAt": {
+                "updated_at": {
                     "description": "Updated time",
                     "type": "string"
                 },
