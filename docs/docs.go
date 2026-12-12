@@ -7236,7 +7236,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "description": "Created time",
-                        "name": "createdAt",
+                        "name": "created_at",
                         "in": "query"
                     },
                     {
@@ -7248,7 +7248,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "description": "Updated time",
-                        "name": "updatedAt",
+                        "name": "updated_at",
                         "in": "query"
                     },
                     {
@@ -7484,7 +7484,7 @@ const docTemplate = `{
                     "description": "Content",
                     "type": "string"
                 },
-                "createdAt": {
+                "created_at": {
                     "description": "Created time",
                     "type": "string"
                 },
@@ -7492,7 +7492,7 @@ const docTemplate = `{
                     "description": "Title",
                     "type": "string"
                 },
-                "updatedAt": {
+                "updated_at": {
                     "description": "Updated time",
                     "type": "string"
                 },
