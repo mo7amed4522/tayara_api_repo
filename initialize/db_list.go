@@ -28,7 +28,6 @@ func DBList() {
 		}
 	}
 	// Make a special judgment to determine whether there is transfer.
-	// Adapting to migrate from lower versions to multiple database versions
 	if sysDB, ok := dbMap[sys]; ok {
 		global.GVA_DB = sysDB
 	}

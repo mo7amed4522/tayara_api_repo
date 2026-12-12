@@ -61,8 +61,6 @@ func OperationRecord() gin.HandlerFunc {
 			Body:   "",
 			UserID: getOperationUserID(c),
 		}
-
-		// When uploading files, the middleware log is truncated
 		if strings.Contains(c.GetHeader("Content-Type"), "multipart/form-data") {
 			record.Body = "[document]"
 		} else {
@@ -72,22 +70,18 @@ func OperationRecord() gin.HandlerFunc {
 				record.Body = string(body)
 			}
 		}
-
 		writer := responseBodyWriter{
 			ResponseWriter: c.Writer,
 			body:           &bytes.Buffer{},
 		}
 		c.Writer = writer
 		now := time.Now()
-
 		c.Next()
-
 		latency := time.Since(now)
 		record.ErrorMessage = c.Errors.ByType(gin.ErrorTypePrivate).String()
 		record.Status = c.Writer.Status()
 		record.Latency = latency
 		record.Resp = writer.body.String()
-
 		if strings.Contains(c.Writer.Header().Get("Pragma"), "public") ||
 			strings.Contains(c.Writer.Header().Get("Expires"), "0") ||
 			strings.Contains(c.Writer.Header().Get("Cache-Control"), "must-revalidate, post-check=0, pre-check=0") ||
@@ -98,11 +92,9 @@ func OperationRecord() gin.HandlerFunc {
 			strings.Contains(c.Writer.Header().Get("Content-Disposition"), "attachment") ||
 			strings.Contains(c.Writer.Header().Get("Content-Transfer-Encoding"), "binary") {
 			if len(record.Resp) > bufferSize {
-				// Truncate
 				record.Body = "Exceeds record length"
 			}
 		}
-
 		if err := operationRecordService.CreateSysOperationRecord(record); err != nil {
 			global.GVA_LOG.Error("create operation record error:", zap.Error(err))
 		}
@@ -117,7 +109,6 @@ func getOperationUserID(c *gin.Context) int {
 			}
 		}
 	}
-
 	for _, key := range []string{"manageClaims", "claims"} {
 		if claims, exists := c.Get(key); exists {
 			if customClaims, ok := claims.(*systemReq.CustomClaims); ok {
@@ -125,8 +116,6 @@ func getOperationUserID(c *gin.Context) int {
 			}
 		}
 	}
-
-	// No client-supplied header fallback: an unguarded request simply has no actor.
 	return 0
 }
 

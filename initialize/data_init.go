@@ -11,7 +11,6 @@ import (
 )
 
 // InitializeData runs all registered data initializers
-// This function is called from main.go to initialize data from source/system and source/example
 func InitializeData() {
 	if global.GVA_DB == nil {
 		global.GVA_LOG.Error("Database not initialized, skipping data initialization")
@@ -26,7 +25,6 @@ func InitializeData() {
 	}
 
 	sort.Sort(&initializers)
-	// Create context with database
 	ctx := context.Background()
 	ctx = context.WithValue(ctx, "db", global.GVA_DB)
 	ctx = context.WithValue(ctx, "dbtype", global.GVA_CONFIG.System.DbType)

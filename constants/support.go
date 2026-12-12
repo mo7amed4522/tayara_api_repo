@@ -1,10 +1,5 @@
 package constants
 
-// Support module enumerations. Every status is a lowercase snake string (never a numeric
-// literal) so the database stays readable and the API contract is explicit.
-
-// Support actor / sender types. Customers are bx_user_profile rows; everyone else is a
-// sys_admin_profile row distinguished by the authority id.
 const (
 	ActorCustomer = "customer"
 	ActorSupport  = "support"

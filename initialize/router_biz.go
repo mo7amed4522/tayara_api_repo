@@ -23,8 +23,6 @@ func initBizRouter(routers ...*gin.RouterGroup) {
 	systemPrivate := publicGroup.Group("")
 	systemPrivate.Use(middleware.SystemJWTAuth())
 	systemPrivate.Use(middleware.CasbinHandler())
-
-	// admin
 	router.RouterGroupApp.System.InitSysAdminProfileRouter(publicGroup, systemPrivate)
 	router.RouterGroupApp.System.InitCasbinRouter(systemPrivate)
 	router.RouterGroupApp.Manage.InitAgentRouter(publicGroup, managePrivate, systemPrivate)

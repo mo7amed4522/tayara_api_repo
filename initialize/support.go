@@ -23,7 +23,6 @@ var (
 )
 
 // Support boots the Kafka transport and the SSE fan-out consumers. It is non-fatal: a disabled
-// or unreachable broker leaves chat working through the database + local hub.
 func Support() {
 	supportOnce.Do(func() {
 		supportKafka.Configure(global.GVA_CONFIG.Support)

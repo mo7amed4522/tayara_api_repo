@@ -40,7 +40,6 @@ func (e *ensureTables) MigrateTable(ctx context.Context) (context.Context, error
 	for _, t := range tables {
 		_ = db.AutoMigrate(&t)
 		// The view `authority_menu` is being created as a table, causing a conflict error (newer versions of gorm seem to avoid this).
-		// The view `authority_menu` is being created as a table, causing a conflict error (newer versions of gorm seem to avoid this).
 	}
 	return ctx, nil
 }

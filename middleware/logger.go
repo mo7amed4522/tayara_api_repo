@@ -26,16 +26,11 @@ type LogLayout struct {
 }
 
 type Logger struct {
-	// Filter User custom filter
-	Filter func(c *gin.Context) bool
-	// FilterKeyword Keyword filter(key)
+	Filter        func(c *gin.Context) bool
 	FilterKeyword func(layout *LogLayout) bool
-	// AuthProcess Authentication processing
-	AuthProcess func(c *gin.Context, layout *LogLayout)
-	// Log processing
-	Print func(LogLayout)
-	// Source Service unique identifier
-	Source string
+	AuthProcess   func(c *gin.Context, layout *LogLayout)
+	Print         func(LogLayout)
+	Source        string
 }
 
 func (l Logger) SetLoggerMiddleware() gin.HandlerFunc {
@@ -46,7 +41,6 @@ func (l Logger) SetLoggerMiddleware() gin.HandlerFunc {
 		var body []byte
 		if l.Filter != nil && !l.Filter(c) {
 			body, _ = c.GetRawData()
-			// Put the original body back
 			c.Request.Body = io.NopCloser(bytes.NewBuffer(body))
 		}
 		c.Next()
@@ -65,14 +59,11 @@ func (l Logger) SetLoggerMiddleware() gin.HandlerFunc {
 			layout.Body = string(body)
 		}
 		if l.AuthProcess != nil {
-			// Process the information needed for authentication
 			l.AuthProcess(c, &layout)
 		}
 		if l.FilterKeyword != nil {
-			// Self-judge key/value desensitization etc.
 			l.FilterKeyword(&layout)
 		}
-		// Self-process the log
 		l.Print(layout)
 	}
 }
@@ -80,7 +71,6 @@ func (l Logger) SetLoggerMiddleware() gin.HandlerFunc {
 func DefaultLogger() gin.HandlerFunc {
 	return Logger{
 		Print: func(layout LogLayout) {
-			// Standard output, k8s does collection
 			v, _ := json.Marshal(layout)
 			fmt.Println(string(v))
 		},

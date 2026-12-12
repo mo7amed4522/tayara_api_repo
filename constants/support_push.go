@@ -1,7 +1,5 @@
 package constants
 
-// Push dispatch statuses. Only "sent" and "collapsed" are terminal-delivered states; "failed" is
-// retried by the sweeper until the attempt cap is reached.
 const (
 	PushStatusPending   = "pending"
 	PushStatusSent      = "sent"

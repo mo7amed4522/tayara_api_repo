@@ -2,7 +2,6 @@ package request
 
 import "github.com/mo7amed4522/tayara_api/model/common"
 
-// RequirementProfileReq one dynamic document requirement for a template+country.
 type RequirementProfileReq struct {
 	DocumentTypeID uint   `json:"documentTypeId"`
 	TravelerField  string `json:"travelerField"`
@@ -11,15 +10,12 @@ type RequirementProfileReq struct {
 	Notes          string `json:"notes"`
 }
 
-// SetRequirementProfilesReq replaces a template+country's requirement profiles (agent-owned).
 type SetRequirementProfilesReq struct {
 	TemplateID uint                    `json:"templateId" binding:"required"`
 	CountryID  uint                    `json:"countryId" binding:"required"`
 	Profiles   []RequirementProfileReq `json:"profiles"`
 }
 
-// CustomTripCustomerRequestReq a customer's submitted custom-trip request, built from an agent template.
-// TemplateID is authoritative: the agent, duration rules and supported countries are resolved server-side.
 type CustomTripCustomerRequestReq struct {
 	TemplateID           uint           `json:"templateId" form:"templateId" binding:"required"`
 	DestinationCountryID uint           `json:"destinationCountryId" form:"destinationCountryId"`
@@ -33,7 +29,6 @@ type CustomTripCustomerRequestReq struct {
 	Notes                string         `json:"notes" form:"notes"`
 }
 
-// CustomTripTemplateReq create/update payload for an agent's custom-trip builder configuration.
 type CustomTripTemplateReq struct {
 	ID                    uint           `json:"id"` // 0 on create
 	Name                  string         `json:"name"`

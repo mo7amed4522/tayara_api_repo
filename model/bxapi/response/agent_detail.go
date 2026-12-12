@@ -17,13 +17,6 @@ type CustomerAgentDetailResult struct {
 	TopDestination  string                     `json:"topDestination"` // most common destination country name among active packages
 }
 
-// CustomerAgentProfile the PUBLIC projection of an agent.
-//
-// This struct is served from publicGroup with no auth guard, so its field list is the whole
-// security boundary: a field that is not declared here cannot leak. In particular the
-// agent's commercial terms (commissionPercent, slaHours), the reviewer's identity and notes
-// (approvedBy, rejectedReason) and the vendor's contact/trade data (businessEmail, phone,
-// licenseNumber) are deliberately absent — not blank, absent.
 type CustomerAgentProfile struct {
 	AgentID           uint     `json:"agentId"`
 	DisplayName       string   `json:"displayName"`
@@ -37,7 +30,6 @@ type CustomerAgentProfile struct {
 	YearsOfExperience int      `json:"yearsOfExperience"`
 }
 
-// CustomerAgentPackageCard a package card shown on the agent detail page.
 type CustomerAgentPackageCard struct {
 	catalogResp.PackageView
 	AgentName       string     `json:"agentName"`
@@ -50,7 +42,6 @@ type CustomerAgentPackageCard struct {
 	NextDepartureAt *time.Time `json:"nextDepartureAt"` // raw for the frontend
 }
 
-// CustomerAgentReviewItem a single review on the agent's profile.
 type CustomerAgentReviewItem struct {
 	ID         uint      `json:"id"`
 	UserName   string    `json:"userName"`

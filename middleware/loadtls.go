@@ -17,11 +17,9 @@ func LoadTls() gin.HandlerFunc {
 		})
 		err := middleware.Process(c.Writer, c.Request)
 		if err != nil {
-			// If an error occurs, please do not continue
 			fmt.Println(err)
 			return
 		}
-		// Continue with the subsequent processing.
 		c.Next()
 	}
 }

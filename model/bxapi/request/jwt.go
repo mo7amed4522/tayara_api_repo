@@ -12,10 +12,9 @@ type CustomClaims struct {
 }
 
 type BaseClaims struct {
-	ID          uint
-	Username    string
-	NickName    string
-	AuthorityId uint
-	// SessionEpoch is the account's revocation counter at mint time (PH1-9).
+	ID           uint
+	Username     string
+	NickName     string
+	AuthorityId  uint
 	SessionEpoch uint
 }
