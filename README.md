@@ -49,6 +49,12 @@ Copy `config.yaml` and set the following via environment (never commit real secr
 | `STRIPE_SECRET_KEY` / `STRIPE_PUBLISHABLE_KEY` / `STRIPE_WEBHOOK_SECRET` | Stripe test keys |
 | `TABBY_SECRET_KEY` / `TABBY_BASE_URL` / `TABBY_WEBHOOK_SECRET` | Tabby BNPL |
 | `TAMARA_SECRET_KEY` / `TAMARA_BASE_URL` / `TAMARA_WEBHOOK_SECRET` | Tamara BNPL |
+| `ROUTERPLUS_API_KEY` | RouterPlus AI gateway key (server-side only; see `.env.example`) |
+
+LLM calls default to the RouterPlus gateway (`https://api.routerplus.com/v1`, provider `routerplus`).
+Set `ROUTERPLUS_API_KEY` in the server environment. Add at least $25 credit at
+<https://app.routerplus.com/console/billing> before test calls; a `429 insufficient_quota` answer is
+reported as a request to add credit and is not retried. Model ids and `max-tokens` live under `llm.*`.
 
 Active Stripe methods are `stripe.payment-methods` (visa/mastercard/apple_pay/google_pay);
 platform fee is `stripe.fee-bps`. Business defaults (SLA hours, hold hours, payout gates) live in

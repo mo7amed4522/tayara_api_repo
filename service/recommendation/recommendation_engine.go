@@ -370,7 +370,7 @@ func (s *RecommendationServices) attachSignals(cands []recommendation.Recommenda
 func (s *RecommendationServices) askLLM(setting *recommendation.RecommendationSetting, placement, audience string, cands []recommendation.RecommendationCandidate) ([]recommendation.RecommendationItem, string, error) {
 	cfg := global.GVA_CONFIG.LLM
 	client, err := llm.NewClient(llm.ConfigFrom(cfg.Provider, cfg.Model, cfg.APIKey, cfg.BaseURL,
-		cfg.TimeoutSeconds, cfg.MaxRetries, cfg.Temperature))
+		cfg.TimeoutSeconds, cfg.MaxRetries, cfg.MaxTokens, cfg.Temperature))
 	if err != nil {
 		return nil, "", err
 	}

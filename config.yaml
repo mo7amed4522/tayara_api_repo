@@ -392,12 +392,15 @@ travel:
 # AI recommendation engine. The engine only runs on cron/admin trigger; customers read stored rows.
 # Keep the key in the environment (LLM_API_KEY) — never commit a real key here.
 llm:
-    provider: ${LLM_PROVIDER:-openai}     # openai | azure-openai | openrouter | groq | together | ollama | custom
-    model: ${LLM_MODEL:-gpt-4o-mini}
-    api-key: ${LLM_API_KEY:-}
-    base-url: ${LLM_BASE_URL:-https://api.openai.com/v1}
+    # RouterPlus gateway (https://api.routerplus.com/v1) is the default provider. Its key is read
+    # from the ROUTERPLUS_API_KEY environment variable and is never stored in config.
+    provider: ${LLM_PROVIDER:-routerplus} # routerplus | openai | azure-openai | openrouter | groq | together | ollama | custom
+    model: ${LLM_MODEL:-gpt-4o-mini}      # must exist in the RouterPlus /v1/models catalog
+    api-key: ${LLM_API_KEY:-}             # only for non-routerplus providers
+    base-url: ${LLM_BASE_URL:-https://api.openai.com/v1} # only for non-routerplus providers
     timeout-seconds: 20                   # per-call deadline; failures fall back to rules
-    max-retries: 2                        # retries on 429/5xx only
+    max-retries: 2                        # retries on rate_limit/5xx only
+    max-tokens: ${LLM_MAX_TOKENS:-1024}   # sent on every request (RouterPlus requires max_tokens)
     temperature: 0.2
 # Real-time support chat (Kafka transport). Chat itself works without Kafka:
 # messages are persisted first; Kafka only carries them to connected clients.
