@@ -42,5 +42,7 @@ func (r CustomTripRouter) InitCustomTripRouter(publicGroup, manageGroup *gin.Rou
 		manage.GET("templates/detail", customTripApi.GetOwnTemplate)
 		manage.POST("templates/requirements", requirementApi.SetProfiles)
 		manage.GET("templates/requirements", requirementApi.GetProfiles)
+		manage.GET("custom-trip/requests", customTripApi.ListAgentRequests)
+		manage.POST("custom-trip/requests/offer", customTripApi.OfferRequest)
 	}
 }

@@ -194,7 +194,7 @@ func accessToken(ctx context.Context) (string, error) {
 }
 
 // --- Orders ---
-func CreateOrder(ctx context.Context, bookingID uint, bookingCode string, amountMinor int64, currency string) (*OrderView, error) {
+func CreateOrder(ctx context.Context, bookingID uint, bookingCode string, amountMinor int64, currency string, idempotencyKey string) (*OrderView, error) {
 	if !Enabled() {
 		return nil, errors.New("paypal is not configured")
 	}
@@ -227,8 +227,12 @@ func CreateOrder(ctx context.Context, bookingID uint, bookingCode string, amount
 		payload["application_context"] = appCtx
 	}
 
+	key := strings.TrimSpace(idempotencyKey)
+	if key == "" {
+		key = "tayara-pay-" + strconv.FormatUint(uint64(bookingID), 10)
+	}
 	var out orderPayload
-	if err := call(ctx, http.MethodPost, "/v2/checkout/orders", payload, &out); err != nil {
+	if err := call(ctx, http.MethodPost, "/v2/checkout/orders", payload, &out, key); err != nil {
 		return nil, err
 	}
 	view := out.view()
@@ -254,7 +258,7 @@ func GetOrder(ctx context.Context, orderID string) (*OrderView, error) {
 		return nil, errors.New("paypal order id is required")
 	}
 	var out orderPayload
-	if err := call(ctx, http.MethodGet, "/v2/checkout/orders/"+url.PathEscape(id), nil, &out); err != nil {
+	if err := call(ctx, http.MethodGet, "/v2/checkout/orders/"+url.PathEscape(id), nil, &out, ""); err != nil {
 		return nil, err
 	}
 	return out.view(), nil
@@ -271,7 +275,7 @@ func AuthorizeOrder(ctx context.Context, orderID string) (*OrderView, error) {
 	}
 	var out orderPayload
 	if err := call(ctx, http.MethodPost, "/v2/checkout/orders/"+url.PathEscape(id)+"/authorize",
-		map[string]interface{}{}, &out); err != nil {
+		map[string]interface{}{}, &out, "tayara-authorize-"+id); err != nil {
 		return nil, err
 	}
 	return out.view(), nil
@@ -294,7 +298,7 @@ func CaptureOrder(ctx context.Context, orderID string) (string, error) {
 	}
 	if err := call(ctx, http.MethodPost,
 		"/v2/payments/authorizations/"+url.PathEscape(order.AuthorizationID)+"/capture",
-		map[string]interface{}{}, &out); err != nil {
+		map[string]interface{}{}, &out, "tayara-capture-"+orderID); err != nil {
 		return "", err
 	}
 	if out.ID == "" {
@@ -325,11 +329,15 @@ func RefundOrder(ctx context.Context, orderID string, amountMinor *int64, reason
 		}
 		body["note_to_payer"] = note
 	}
+	refundKey := "tayara-refund-" + orderID + "-full"
+	if amountMinor != nil && *amountMinor > 0 {
+		refundKey = "tayara-refund-" + orderID + "-" + strconv.FormatInt(*amountMinor, 10)
+	}
 	var out struct {
 		ID string `json:"id"`
 	}
 	if err := call(ctx, http.MethodPost,
-		"/v2/payments/captures/"+url.PathEscape(order.CaptureID)+"/refund", body, &out); err != nil {
+		"/v2/payments/captures/"+url.PathEscape(order.CaptureID)+"/refund", body, &out, refundKey); err != nil {
 		return "", err
 	}
 	if out.ID == "" {
@@ -373,7 +381,7 @@ func VerifyWebhook(headers http.Header, payload []byte) error {
 	var out struct {
 		VerificationStatus string `json:"verification_status"`
 	}
-	if err := call(context.Background(), http.MethodPost, "/v1/notify/webhook/verify-webhook-signature", body, &out); err != nil {
+	if err := call(context.Background(), http.MethodPost, "/v1/notify/webhook/verify-webhook-signature", body, &out, ""); err != nil {
 		return err
 	}
 	if out.VerificationStatus != "SUCCESS" {
@@ -463,7 +471,7 @@ func applicationContext() map[string]string {
 	return out
 }
 
-func call(ctx context.Context, method, path string, body, out interface{}) error {
+func call(ctx context.Context, method, path string, body, out interface{}, idempotencyKey string) error {
 	base, err := baseURL()
 	if err != nil {
 		return err
@@ -490,8 +498,12 @@ func call(ctx context.Context, method, path string, body, out interface{}) error
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if method == http.MethodPost {
-		// PayPal's idempotency key: a retried POST is not applied twice.
-		req.Header.Set("PayPal-Request-Id", newRequestID())
+		// PayPal's idempotency key: a retried POST with the same key is not applied twice.
+		key := strings.TrimSpace(idempotencyKey)
+		if key == "" {
+			key = newRequestID()
+		}
+		req.Header.Set("PayPal-Request-Id", key)
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {

@@ -25,6 +25,9 @@ type CustomTripRequest struct {
 	Selections               common.JSONMap `json:"selections" form:"selections" gorm:"comment:Selected activities/itinerary/options"`
 	Notes                    string         `json:"notes" form:"notes" gorm:"size:1000;comment:Customer notes"`
 	EstimatedCost            int64          `json:"estimatedCost" form:"estimatedCost" gorm:"default:0;comment:Estimated cost, minor units"`
+	FinalPrice               int64          `json:"finalPrice" form:"finalPrice" gorm:"default:0;comment:Agent-set final price, minor units"`
+	PriceNotes               string         `json:"priceNotes" form:"priceNotes" gorm:"size:1000;comment:Agent offer notes"`
+	OfferedAt                *time.Time     `json:"offeredAt" form:"offeredAt" gorm:"comment:Offer submitted at"`
 	RequiredDocumentsSummary common.JSONMap `json:"requiredDocumentsSummary" form:"requiredDocumentsSummary" gorm:"comment:Required document summary"`
 	Status                   string         `json:"status" form:"status" gorm:"size:32;index;default:pending;comment:Pending/status"`
 	SubmittedAt              *time.Time     `json:"submittedAt" form:"submittedAt" gorm:"comment:Submitted at"`

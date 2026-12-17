@@ -82,13 +82,14 @@ func CreatePaymentIntent(bookingID uint, bookingCode string, amount int64, curre
 			"booking_code": bookingCode,
 		},
 	}
+	params.SetIdempotencyKey("tayara-pay-" + strconv.FormatUint(uint64(bookingID), 10))
 	intent, err := paymentintent.New(params)
 	if err != nil {
 		return nil, err
 	}
 	return toPaymentIntentView(intent), nil
 }
-func CreatePaymentIntentWithMethods(bookingID uint, bookingCode string, amount int64, currency string, methods []string) (*PaymentIntentView, error) {
+func CreatePaymentIntentWithMethods(bookingID uint, bookingCode string, amount int64, currency string, methods []string, idempotencyKey string) (*PaymentIntentView, error) {
 	if !Enabled() {
 		return nil, errors.New("stripe is not configured")
 	}
@@ -109,6 +110,10 @@ func CreatePaymentIntentWithMethods(bookingID uint, bookingCode string, amount i
 			"booking_code": bookingCode,
 		},
 	}
+	if idempotencyKey == "" {
+		idempotencyKey = "tayara-pay-" + strconv.FormatUint(uint64(bookingID), 10)
+	}
+	params.SetIdempotencyKey(idempotencyKey)
 	intent, err := paymentintent.New(params)
 	if err != nil {
 		return nil, err
@@ -164,6 +169,7 @@ func CapturePaymentIntent(paymentIntentID string, amount *int64) (*PaymentIntent
 	}
 	configure()
 	params := &stripe.PaymentIntentCaptureParams{}
+	params.SetIdempotencyKey("tayara-capture-" + paymentIntentID)
 	if amount != nil && *amount > 0 {
 		params.AmountToCapture = stripe.Int64(*amount)
 	}
@@ -180,6 +186,7 @@ func CancelPaymentIntent(paymentIntentID string, reason string) (*PaymentIntentV
 	}
 	configure()
 	params := &stripe.PaymentIntentCancelParams{}
+	params.SetIdempotencyKey("tayara-cancel-" + paymentIntentID)
 	if reason != "" {
 		params.CancellationReason = stripe.String(reason)
 	}
@@ -198,9 +205,12 @@ func RefundPaymentIntent(paymentIntentID string, amount *int64, reason string) (
 	params := &stripe.RefundParams{
 		PaymentIntent: stripe.String(paymentIntentID),
 	}
+	refundKey := "tayara-refund-" + paymentIntentID + "-full"
 	if amount != nil && *amount > 0 {
+		refundKey = "tayara-refund-" + paymentIntentID + "-" + strconv.FormatInt(*amount, 10)
 		params.Amount = stripe.Int64(*amount)
 	}
+	params.SetIdempotencyKey(refundKey)
 	if reason != "" {
 		params.Reason = stripe.String(reason)
 	}

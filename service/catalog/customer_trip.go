@@ -601,6 +601,9 @@ func (s CustomTripCustomerServices) CreateCustomerRequest(customerID uint, req c
 	if req.TemplateID == 0 {
 		return nil, errors.New("templateId is required")
 	}
+	if req.EstimatedCost < 0 {
+		return nil, errors.New("estimatedCost must not be negative")
+	}
 
 	var tpl catalog.CustomTripTemplate
 	if err := global.GVA_DB.

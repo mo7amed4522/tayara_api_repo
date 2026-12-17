@@ -67,9 +67,6 @@ func (p *PaymentServices) CreatePayment(ctx context.Context, userID uint, req re
 	if bk.BookingStatus != constants.BookingStatusPriceConfirmed && bk.BookingStatus != constants.BookingStatusAwaitingPayment {
 		return nil, errors.New("booking is not payable in its current state")
 	}
-	if _, err := p.paymentByBooking(req.BookingID); err == nil {
-		return nil, errors.New("a payment already exists for this booking")
-	}
 
 	amount := netAmount(bk)
 	if amount <= 0 {
@@ -82,8 +79,22 @@ func (p *PaymentServices) CreatePayment(ctx context.Context, userID uint, req re
 	}
 	defer release()
 
+	// Re-check under the lock: a concurrent request may have created the payment already.
+	// An existing `created` payment with the same method is returned as-is, so a client
+	// retry after a network error gets the same intent/client secret and never a second charge.
+	if existing, err := p.paymentByBooking(bk.ID); err == nil {
+		if existing.Status == constants.PaymentLifecycleCreated && existing.PaymentMethod == req.PaymentMethod {
+			return paymentRespFromTx(existing), nil
+		}
+		return nil, errors.New("a payment already exists for this booking")
+	}
+
+	// Stable per-booking idempotency key: the provider returns the same payment object when
+	// this call is retried after a timeout/network error.
+	idempotencyKey := paymentIdempotencyKey(bk.ID)
 	result, err := prov.CreatePayment(ctx, providers.CreatePaymentParams{
 		BookingID: bk.ID, BookingCode: bk.BookingCode, Amount: amount, Currency: bk.Currency,
+		IdempotencyKey: idempotencyKey,
 	})
 	if err != nil {
 		return nil, err
@@ -108,20 +119,47 @@ func (p *PaymentServices) CreatePayment(ctx context.Context, userID uint, req re
 	tx := &paymentModel.PaymentTransaction{
 		BookingID: bk.ID, UserID: userID, AgentID: bk.AgentID,
 		Provider: prov.Name(), PaymentMethod: req.PaymentMethod,
-		IntentID: result.IntentID, ClientSecret: result.ClientSecret, RedirectURL: result.RedirectURL,
+		IntentID: result.IntentID, IdempotencyKey: idempotencyKey,
+		ClientSecret: result.ClientSecret, RedirectURL: result.RedirectURL,
 		Amount: amount, CommissionPercent: bk.CommissionPercent, Currency: bk.Currency,
 		ChargeAmount: chargeAmount, ChargeCurrency: chargeCurrency, FXRatePPM: fxRatePPM,
 		Status: constants.PaymentLifecycleCreated,
 	}
 	if err := global.GVA_DB.Create(tx).Error; err != nil {
+		// The provider call succeeded but the row could not be written (e.g. another instance
+		// created it). Return the persisted payment if there is one; never call the provider again.
+		if existing, lerr := p.paymentByBooking(bk.ID); lerr == nil && existing.Status == constants.PaymentLifecycleCreated {
+			return paymentRespFromTx(existing), nil
+		}
 		return nil, err
 	}
+	return paymentRespFromTx(tx), nil
+}
+
+// paymentIdempotencyKey is the stable key sent to the provider for a booking's payment. It is
+// unique per booking and identical on every retry, so the provider never creates a second charge.
+func paymentIdempotencyKey(bookingID uint) string {
+	return fmt.Sprintf("tayara-pay-%d", bookingID)
+}
+
+// paymentRespFromTx rebuilds the checkout response from a stored payment row (idempotent retry).
+func paymentRespFromTx(tx *paymentModel.PaymentTransaction) *response.CreatePaymentResp {
+	chargeAmount, chargeCurrency, fxRatePPM := tx.ChargeAmount, tx.ChargeCurrency, tx.FXRatePPM
+	if chargeAmount <= 0 {
+		chargeAmount = tx.Amount
+	}
+	if chargeCurrency == "" {
+		chargeCurrency = tx.Currency
+	}
+	if fxRatePPM <= 0 {
+		fxRatePPM = 1_000_000
+	}
 	return &response.CreatePaymentResp{
-		PaymentID: result.IntentID, Provider: prov.Name(), Method: req.PaymentMethod,
-		IntentID: result.IntentID, ClientSecret: result.ClientSecret, RedirectURL: result.RedirectURL,
-		Amount: amount, Currency: bk.Currency,
+		PaymentID: tx.IntentID, Provider: tx.Provider, Method: tx.PaymentMethod,
+		IntentID: tx.IntentID, ClientSecret: tx.ClientSecret, RedirectURL: tx.RedirectURL,
+		Amount: tx.Amount, Currency: tx.Currency,
 		ChargeAmount: chargeAmount, ChargeCurrency: chargeCurrency, FXRatePPM: fxRatePPM,
-	}, nil
+	}
 }
 
 // HandleStripeWebhook processes a signed Stripe webhook. On payment_intent.requires_capture it
@@ -134,34 +172,75 @@ func (p *PaymentServices) HandleStripeWebhook(payload []byte, signature string) 
 	if ev.Type != "payment_intent.requires_capture" {
 		return nil
 	}
+	if strings.TrimSpace(ev.ID) == "" {
+		return errors.New("stripe webhook has no event id")
+	}
+	// One event id is applied once. A failure releases the key so Stripe's retry is processed.
+	releaseEv, ok := utils.TryLock(context.Background(), "stripe:event:"+ev.ID, 24*time.Hour)
+	if !ok {
+		return nil
+	}
 	var it struct {
-		ID string `json:"id"`
+		ID       string `json:"id"`
+		Amount   int64  `json:"amount"`
+		Currency string `json:"currency"`
 	}
 	if err := json.Unmarshal(ev.Data.Raw, &it); err != nil || it.ID == "" {
+		releaseEv()
 		return errors.New("malformed webhook payload")
 	}
 	tx, err := p.paymentByIntent(it.ID)
 	if err != nil {
+		releaseEv()
 		return errors.New("payment intent not found")
+	}
+	if tx.Provider != constants.PaymentProviderStripe {
+		releaseEv()
+		return errors.New("payment intent does not belong to a stripe payment")
+	}
+	if it.Amount > 0 && it.Amount != tx.Amount {
+		releaseEv()
+		return errors.New("payment intent amount does not match the payment")
+	}
+	if it.Currency != "" && !strings.EqualFold(it.Currency, tx.Currency) {
+		releaseEv()
+		return errors.New("payment intent currency does not match the payment")
 	}
 	release, err := lockPayment(context.Background(), tx.BookingID)
 	if err != nil {
+		releaseEv()
 		return err
 	}
 	defer release()
 
+	// Re-read under the lock: a duplicate webhook may have advanced the payment already.
+	tx, err = p.paymentByIntent(it.ID)
+	if err != nil {
+		releaseEv()
+		return errors.New("payment intent not found")
+	}
+	if tx.Status != constants.PaymentLifecycleCreated {
+		return nil
+	}
+
 	now := time.Now()
 	if err := p.ledger(context.Background(), tx.IntentID, constants.PaymentEventAuthorized, tx.Provider,
 		tx.PaymentMethod, tx.Amount, 0, tx.Currency, constants.TimelineActorSystem, "payment authorized"); err != nil {
+		releaseEv()
 		return err
 	}
-	if err := global.GVA_DB.Model(&paymentModel.PaymentTransaction{}).Where("id = ?", tx.ID).
+	if err := global.GVA_DB.Model(&paymentModel.PaymentTransaction{}).Where("id = ? AND status = ?", tx.ID, constants.PaymentLifecycleCreated).
 		Updates(map[string]interface{}{"status": constants.PaymentLifecycleAuthorized, "updated_at": now}).Error; err != nil {
+		releaseEv()
 		return err
 	}
 	_ = global.GVA_DB.Model(&bookingModel.Booking{}).Where("id = ?", tx.BookingID).
 		Updates(map[string]interface{}{"payment_status": constants.PaymentStatusAuthorized, "paid_at": &now}).Error
-	return bookingSvc.Advance(context.Background(), tx.BookingID, constants.BookingStatusPaymentAuthorized, "payment authorized")
+	if err := bookingSvc.Advance(context.Background(), tx.BookingID, constants.BookingStatusPaymentAuthorized, "payment authorized"); err != nil {
+		releaseEv()
+		return err
+	}
+	return nil
 }
 
 // Capture captures an authorized payment, computes fees/commission/agent share, and records all
@@ -170,6 +249,14 @@ func (p *PaymentServices) Capture(ctx context.Context, adminID, bookingID uint) 
 	if global.GVA_DB == nil {
 		return nil, errors.New("db not init")
 	}
+	release, err := lockPayment(ctx, bookingID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	// Read the payment under the lock: a concurrent capture/void cannot slip in between the
+	// status check and the provider call.
 	tx, err := p.paymentByBooking(bookingID)
 	if err != nil {
 		return nil, errors.New("payment not found")
@@ -177,11 +264,6 @@ func (p *PaymentServices) Capture(ctx context.Context, adminID, bookingID uint) 
 	if tx.Status != constants.PaymentLifecycleAuthorized {
 		return nil, errors.New("payment must be authorized before capture")
 	}
-	release, err := lockPayment(ctx, bookingID)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
 
 	prov := providers.Get(tx.PaymentMethod)
 	if prov == nil {
@@ -237,6 +319,13 @@ func (p *PaymentServices) Refund(ctx context.Context, adminID uint, req request.
 	if global.GVA_DB == nil {
 		return nil, errors.New("db not init")
 	}
+	release, err := lockPayment(ctx, req.BookingID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	// Read the payment under the lock so two refund requests cannot both refund the same row.
 	tx, err := p.paymentByBooking(req.BookingID)
 	if err != nil {
 		return nil, errors.New("payment not found")
@@ -251,11 +340,6 @@ func (p *PaymentServices) Refund(ctx context.Context, adminID uint, req request.
 		}
 		refundAmount = req.Amount
 	}
-	release, err := lockPayment(ctx, req.BookingID)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
 
 	prov := providers.Get(tx.PaymentMethod)
 	if prov == nil {

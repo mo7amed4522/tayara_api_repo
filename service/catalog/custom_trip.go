@@ -2,8 +2,12 @@ package catalog
 
 import (
 	"errors"
+	"strings"
+	"time"
 
+	"github.com/mo7amed4522/tayara_api/constants"
 	"github.com/mo7amed4522/tayara_api/global"
+	"github.com/mo7amed4522/tayara_api/model/booking"
 	"github.com/mo7amed4522/tayara_api/model/catalog"
 	"github.com/mo7amed4522/tayara_api/model/catalog/request"
 	"github.com/mo7amed4522/tayara_api/utils"
@@ -107,6 +111,96 @@ func (c *CustomTripServices) DeleteTemplate(agentID, id uint) error {
 		return errors.New("db not init")
 	}
 	return global.GVA_DB.Where("id = ? AND agent_id = ?", id, agentID).Delete(&catalog.CustomTripTemplate{}).Error
+}
+
+// agentTemplateSubquery selects the templates that still belong to the agent now, not the
+// agent_id snapshot taken when the request was created.
+func agentTemplateSubquery(agentID uint) *gorm.DB {
+	return global.GVA_DB.Model(&catalog.CustomTripTemplate{}).Select("id").Where("agent_id = ?", agentID)
+}
+
+// ListRequests returns the custom-trip requests whose template still belongs to this agent.
+// A filter by status is optional.
+func (c *CustomTripServices) ListRequests(agentID uint, status string, page, pageSize int) (*utils.PaginateResult, error) {
+	if global.GVA_DB == nil {
+		return nil, errors.New("db not init")
+	}
+	if agentID == 0 {
+		return nil, errors.New("unauthorized agent")
+	}
+	owned := func(db *gorm.DB) *gorm.DB {
+		return db.Where("template_id IN (?)", agentTemplateSubquery(agentID))
+	}
+	countDB := global.GVA_DB.Model(&booking.CustomTripRequest{}).Scopes(owned)
+	queryDB := global.GVA_DB.Model(&booking.CustomTripRequest{}).Scopes(owned).
+		Order("submitted_at desc, id desc")
+	if status = strings.TrimSpace(status); status != "" {
+		if !validCustomTripStatus(status) {
+			return nil, errors.New("invalid status filter")
+		}
+		countDB = countDB.Where("status = ?", status)
+		queryDB = queryDB.Where("status = ?", status)
+	}
+	var list []booking.CustomTripRequest
+	return utils.PaginateWithCustomQuery(countDB, queryDB, page, pageSize, &list)
+}
+
+// OfferRequest lets the agent accept a pending/reviewing request and set its final price.
+// The request moves to offer_submitted; the customer's estimatedCost is never used as the
+// booking price once the agent has priced the request.
+func (c *CustomTripServices) OfferRequest(agentID uint, req request.CustomTripOfferReq) (*booking.CustomTripRequest, error) {
+	if global.GVA_DB == nil {
+		return nil, errors.New("db not init")
+	}
+	if agentID == 0 {
+		return nil, errors.New("unauthorized agent")
+	}
+	if req.RequestID == 0 {
+		return nil, errors.New("requestId is required")
+	}
+	if req.FinalPrice <= 0 {
+		return nil, errors.New("finalPrice must be greater than zero")
+	}
+
+	var ctr booking.CustomTripRequest
+	if err := global.GVA_DB.Where("id = ? AND template_id IN (?)", req.RequestID, agentTemplateSubquery(agentID)).
+		First(&ctr).Error; err != nil {
+		return nil, errors.New("custom-trip request not found")
+	}
+	if ctr.Status != constants.CustomTripStatusPending && ctr.Status != constants.CustomTripStatusReviewing {
+		return nil, errors.New("request cannot be priced in status: " + ctr.Status)
+	}
+
+	now := time.Now()
+	res := global.GVA_DB.Model(&booking.CustomTripRequest{}).
+		Where("id = ? AND template_id IN (?) AND status IN ?", req.RequestID, agentTemplateSubquery(agentID),
+			[]string{constants.CustomTripStatusPending, constants.CustomTripStatusReviewing}).
+		Updates(map[string]interface{}{
+			"status":      constants.CustomTripStatusOfferSubmitted,
+			"final_price": req.FinalPrice,
+			"price_notes": req.Notes,
+			"offered_at":  &now,
+		})
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return nil, errors.New("request was updated by another operation; retry")
+	}
+	if err := global.GVA_DB.Where("id = ? AND template_id IN (?)", req.RequestID, agentTemplateSubquery(agentID)).
+		First(&ctr).Error; err != nil {
+		return nil, err
+	}
+	return &ctr, nil
+}
+
+func validCustomTripStatus(status string) bool {
+	switch status {
+	case constants.CustomTripStatusPending, constants.CustomTripStatusReviewing,
+		constants.CustomTripStatusOfferSubmitted, constants.CustomTripStatusRejected:
+		return true
+	}
+	return false
 }
 
 // replaceTemplateCountries persists the countries for a template (called inside a transaction).

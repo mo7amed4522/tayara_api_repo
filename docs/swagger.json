@@ -2532,6 +2532,77 @@
                 }
             }
         },
+        "/api/v1/catalog/custom-trip/requests": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Agent lists custom-trip requests submitted to their templates",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 10,
+                        "description": "page size",
+                        "name": "pageSize",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "filter by status",
+                        "name": "status",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/catalog/custom-trip/requests/offer": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Catalog"
+                ],
+                "summary": "Agent accepts a custom-trip request and sets its final price",
+                "parameters": [
+                    {
+                        "description": "offer payload",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/request.CustomTripOfferReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/catalog/custom-trip/template": {
             "get": {
                 "produces": [
@@ -8192,6 +8263,24 @@
                     "type": "integer"
                 },
                 "travelersCount": {
+                    "type": "integer"
+                }
+            }
+        },
+        "request.CustomTripOfferReq": {
+            "type": "object",
+            "required": [
+                "finalPrice",
+                "requestId"
+            ],
+            "properties": {
+                "finalPrice": {
+                    "type": "integer"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "requestId": {
                     "type": "integer"
                 }
             }
