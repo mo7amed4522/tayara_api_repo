@@ -499,6 +499,18 @@ definitions:
     required:
     - templateId
     type: object
+  request.CustomTripOfferReq:
+    properties:
+      finalPrice:
+        type: integer
+      notes:
+        type: string
+      requestId:
+        type: integer
+    required:
+    - finalPrice
+    - requestId
+    type: object
   request.CustomTripTemplateReq:
     properties:
       activities:
@@ -2987,6 +2999,52 @@ paths:
           schema:
             $ref: '#/definitions/response.Response'
       summary: Customer submits a custom-trip request from an agent template
+      tags:
+      - Catalog
+  /api/v1/catalog/custom-trip/requests:
+    get:
+      parameters:
+      - default: 1
+        description: page number
+        in: query
+        name: page
+        type: integer
+      - default: 10
+        description: page size
+        in: query
+        name: pageSize
+        type: integer
+      - description: filter by status
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Agent lists custom-trip requests submitted to their templates
+      tags:
+      - Catalog
+  /api/v1/catalog/custom-trip/requests/offer:
+    post:
+      parameters:
+      - description: offer payload
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/request.CustomTripOfferReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Agent accepts a custom-trip request and sets its final price
       tags:
       - Catalog
   /api/v1/catalog/custom-trip/template:
