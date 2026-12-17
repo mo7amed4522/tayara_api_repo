@@ -12,6 +12,10 @@ type CreatePaymentParams struct {
 	BookingCode string
 	Amount      int64 // minor units
 	Currency    string
+	// IdempotencyKey is a stable, unique key for this booking's payment. It is sent to the
+	// provider so a retry after a network error returns the same payment object instead of
+	// creating a second charge.
+	IdempotencyKey string
 }
 
 // CreatePaymentResult the provider's payment handle returned to the client.

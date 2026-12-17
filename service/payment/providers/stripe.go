@@ -19,7 +19,7 @@ func (StripeProvider) Enabled() bool { return stripe.Enabled() }
 func (p StripeProvider) CreatePayment(ctx context.Context, pr CreatePaymentParams) (*CreatePaymentResult, error) {
 	view, err := stripe.CreatePaymentIntentWithMethods(
 		pr.BookingID, pr.BookingCode, pr.Amount, pr.Currency,
-		global.GVA_CONFIG.Stripe.PaymentMethods,
+		global.GVA_CONFIG.Stripe.PaymentMethods, pr.IdempotencyKey,
 	)
 	if err != nil {
 		return nil, err

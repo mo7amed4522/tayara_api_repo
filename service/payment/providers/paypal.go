@@ -16,7 +16,7 @@ func (PayPalProvider) Name() string  { return constants.PaymentProviderPayPal }
 func (PayPalProvider) Enabled() bool { return paypal.Enabled() }
 
 func (p PayPalProvider) CreatePayment(ctx context.Context, pr CreatePaymentParams) (*CreatePaymentResult, error) {
-	order, err := paypal.CreateOrder(ctx, pr.BookingID, pr.BookingCode, pr.Amount, pr.Currency)
+	order, err := paypal.CreateOrder(ctx, pr.BookingID, pr.BookingCode, pr.Amount, pr.Currency, pr.IdempotencyKey)
 	if err != nil {
 		return nil, err
 	}

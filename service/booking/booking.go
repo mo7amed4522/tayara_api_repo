@@ -55,6 +55,9 @@ func (b *BookingServices) CreateBooking(userID uint, req request.CreateBookingRe
 	if req.Type != constants.BookingTypePackage && req.Type != constants.BookingTypeCustomTrip {
 		return nil, errors.New("booking type must be package or custom_trip")
 	}
+	if err := validateBookingSource(userID, req); err != nil {
+		return nil, err
+	}
 
 	// resolve agent + pricing snapshot
 	agentID, destCountryID, gross, discountBps, currency := b.resolveBookingSource(req)
@@ -115,6 +118,50 @@ func (b *BookingServices) CreateBooking(userID uint, req request.CreateBookingRe
 	return bk, nil
 }
 
+// validateBookingSource checks the reference is owned by the caller and can be booked once.
+// It stops a customer from booking another user's custom-trip request, reusing the same
+// request for several bookings, or booking a package that is not active.
+func validateBookingSource(userID uint, req request.CreateBookingReq) error {
+	switch req.Type {
+	case constants.BookingTypePackage:
+		if req.PackageID == nil || *req.PackageID == 0 {
+			return errors.New("packageId is required for a package booking")
+		}
+		if req.CustomTripRequestID != nil && *req.CustomTripRequestID != 0 {
+			return errors.New("customTripRequestId is not allowed for a package booking")
+		}
+		var pkg catalog.Package
+		if err := global.GVA_DB.Where("id = ? AND status = ?", *req.PackageID, constants.PackageStatusActive).First(&pkg).Error; err != nil {
+			return errors.New("package not found or not active")
+		}
+	case constants.BookingTypeCustomTrip:
+		if req.CustomTripRequestID == nil || *req.CustomTripRequestID == 0 {
+			return errors.New("customTripRequestId is required for a custom-trip booking")
+		}
+		if req.PackageID != nil && *req.PackageID != 0 {
+			return errors.New("packageId is not allowed for a custom-trip booking")
+		}
+		var ctr booking.CustomTripRequest
+		if err := global.GVA_DB.Where("id = ? AND user_id = ?", *req.CustomTripRequestID, userID).First(&ctr).Error; err != nil {
+			return errors.New("custom-trip request not found")
+		}
+		if ctr.Status == constants.CustomTripStatusRejected {
+			return errors.New("custom-trip request is rejected")
+		}
+		if ctr.EstimatedCost < 0 {
+			return errors.New("custom-trip request has an invalid estimated cost")
+		}
+		var existing int64
+		if err := global.GVA_DB.Model(&booking.Booking{}).Where("custom_trip_request_id = ?", ctr.ID).Count(&existing).Error; err != nil {
+			return err
+		}
+		if existing > 0 {
+			return errors.New("a booking already exists for this custom-trip request")
+		}
+	}
+	return nil
+}
+
 // ReviewBooking moves a booking to agent_reviewing (agent owns it). Agent scoping enforced.
 func (b *BookingServices) ReviewBooking(agentID, bookingID uint, notes string) error {
 	return b.transition(context.Background(), bookingID, agentID,
@@ -134,6 +181,9 @@ func (b *BookingServices) SubmitOffer(agentID uint, req request.SubmitOfferReq) 
 	}
 	if bk.BookingStatus != constants.BookingStatusAgentReviewing {
 		return nil, errors.New("offer can only be submitted while agent is reviewing")
+	}
+	if req.FinalPrice <= 0 {
+		return nil, errors.New("finalPrice must be greater than zero")
 	}
 
 	hours := slaHours("user_payment_hours", 2)

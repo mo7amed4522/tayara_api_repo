@@ -65,10 +65,14 @@ func (b bnplProvider) CreatePayment(ctx context.Context, p CreatePaymentParams) 
 		"currency":     b.currency(),
 		"reference_id": p.BookingCode,
 	}
+	key := p.IdempotencyKey
+	if key == "" {
+		key = b.name + "-create-" + p.BookingCode
+	}
 	var out struct {
 		ID string `json:"id"`
 	}
-	if err := b.postJSON(ctx, b.cfg.BaseURL+b.createPath(), payload, &out); err != nil {
+	if err := b.postJSON(ctx, b.cfg.BaseURL+b.createPath(), payload, &out, key); err != nil {
 		return nil, err
 	}
 	if out.ID == "" {
@@ -84,16 +88,22 @@ func (b bnplProvider) Capture(ctx context.Context, intentID string, amount *int6
 
 func (b bnplProvider) Refund(ctx context.Context, intentID string, amount *int64, reason string) (string, error) {
 	payload := map[string]interface{}{"order_id": intentID, "amount": amount, "reason": reason}
+	key := b.name + "-refund-" + intentID
+	if amount != nil {
+		key += "-" + fmt.Sprintf("%d", *amount)
+	} else {
+		key += "-full"
+	}
 	var out struct {
 		ID string `json:"id"`
 	}
-	if err := b.postJSON(ctx, b.cfg.BaseURL+b.refundPath(), payload, &out); err != nil {
+	if err := b.postJSON(ctx, b.cfg.BaseURL+b.refundPath(), payload, &out, key); err != nil {
 		return "", err
 	}
 	return out.ID, nil
 }
 
-func (b bnplProvider) postJSON(ctx context.Context, url string, body interface{}, out interface{}) error {
+func (b bnplProvider) postJSON(ctx context.Context, url string, body interface{}, out interface{}, idempotencyKey string) error {
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return err
@@ -104,6 +114,9 @@ func (b bnplProvider) postJSON(ctx context.Context, url string, body interface{}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+b.cfg.SecretKey)
+	if idempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", idempotencyKey)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err

@@ -16,6 +16,7 @@ type PaymentTransaction struct {
 	Provider          string     `json:"provider" form:"provider" gorm:"size:16;index;comment:stripe|tabby|tamara|paypal"`
 	PaymentMethod     string     `json:"paymentMethod" form:"paymentMethod" gorm:"size:32;index;comment:card|apple_pay|google_pay|tabby|tamara|paypal"`
 	IntentID          string     `json:"intentId" form:"intentId" gorm:"size:128;uniqueIndex;comment:Provider intent/session ID"`
+	IdempotencyKey    string     `json:"-" gorm:"size:80;index;comment:Stable gateway idempotency key reused on retry"`
 	ClientSecret      string     `json:"clientSecret" form:"clientSecret" gorm:"size:500;comment:Stripe client secret (session only)"`
 	RedirectURL       string     `json:"redirectUrl" form:"redirectUrl" gorm:"size:1000;comment:Provider approval/redirect URL (PayPal)"`
 	Amount            int64      `json:"amount" form:"amount" gorm:"default:0;comment:Captured amount, minor units"`

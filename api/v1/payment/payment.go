@@ -13,6 +13,7 @@ import (
 type PaymentApi struct{}
 
 // CreatePayment
+//
 //	@Tags		Payment
 //	@Summary	User opens a payment for a booking (returns client secret / BNPL session)
 //	@Produce	application/json
@@ -39,6 +40,7 @@ func (PaymentApi) CreatePayment(c *gin.Context) {
 }
 
 // Capture
+//
 //	@Tags		Payment
 //	@Summary	Admin/system captures an authorized payment
 //	@Produce	application/json
@@ -65,6 +67,7 @@ func (PaymentApi) Capture(c *gin.Context) {
 }
 
 // Refund
+//
 //	@Tags		Payment
 //	@Summary	Admin refunds a captured payment (full/partial)
 //	@Produce	application/json
@@ -91,13 +94,16 @@ func (PaymentApi) Refund(c *gin.Context) {
 }
 
 // StripeWebhook
+//
 //	@Tags		Payment
 //	@Summary	Stripe webhook (payment authorization events)
 //	@Produce	application/json
 //	@Success	200	{object}	response.Response
 //	@Router		/api/v1/payment/webhook/stripe [post]
 func (PaymentApi) StripeWebhook(c *gin.Context) {
-	payload, err := io.ReadAll(c.Request.Body)
+	// Stripe payloads are small; cap the body so an unauthenticated route cannot be used to
+	// buffer arbitrary data.
+	payload, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
 	if err != nil {
 		response.FailWithMessage("failed to read body", c)
 		return
