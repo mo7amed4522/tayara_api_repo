@@ -272,6 +272,7 @@ func seedGeneratedBookings(db *gorm.DB, now time.Time) error {
 			Selections:           common.JSONMap{"activities": []string{"city_walk", "food_tour"}, "transport": "car"},
 			Notes:                "Custom itinerary request generated for the demo builder.",
 			EstimatedCost:        int64(220000 + i*35000),
+			FinalPrice:           int64(220000 + i*35000),
 			RequiredDocumentsSummary: common.JSONMap{
 				"docs": []string{"passport_copy", "personal_photo"},
 			},

@@ -91,6 +91,65 @@ func (CustomTripApi) SubmitRequest(c *gin.Context) {
 	response.OkWithData(ctr, c)
 }
 
+// ListAgentRequests
+//
+//	@Tags		Catalog
+//	@Summary	Agent lists custom-trip requests submitted to their templates
+//	@Produce	application/json
+//	@Param		page		query		int		false	"page number"	default(1)
+//	@Param		pageSize	query		int		false	"page size"		default(10)
+//	@Param		status		query		string	false	"filter by status"
+//	@Success	200			{object}	response.Response
+//	@Router		/api/v1/catalog/custom-trip/requests [get]
+func (CustomTripApi) ListAgentRequests(c *gin.Context) {
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
+	var req catalogReq.CustomTripRequestListReq
+	if err := c.ShouldBindQuery(&req); err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	result, err := catalogService.CustomTripServices.ListRequests(agentID, req.Status, req.Page, req.PageSize)
+	if err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithDetailed(response.PageResult{
+		List: result.Data, Total: result.Total, TotalPage: result.TotalPage,
+		Page: result.Page, PageSize: result.PageSize,
+	}, "ok", c)
+}
+
+// OfferRequest
+//
+//	@Tags		Catalog
+//	@Summary	Agent accepts a custom-trip request and sets its final price
+//	@Produce	application/json
+//	@Param		data	body		catalogReq.CustomTripOfferReq	true	"offer payload"
+//	@Success	200		{object}	response.Response
+//	@Router		/api/v1/catalog/custom-trip/requests/offer [post]
+func (CustomTripApi) OfferRequest(c *gin.Context) {
+	agentID, ok := utils.GetPrincipalID(c, utils.PrincipalAgent)
+	if !ok {
+		response.FailWithMessage("unauthorized agent", c)
+		return
+	}
+	var req catalogReq.CustomTripOfferReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	ctr, err := catalogService.CustomTripServices.OfferRequest(agentID, req)
+	if err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithData(ctr, c)
+}
+
 // CreateTemplate
 //
 //	@Tags		Catalog

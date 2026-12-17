@@ -1,6 +1,9 @@
 package request
 
-import "github.com/mo7amed4522/tayara_api/model/common"
+import (
+	"github.com/mo7amed4522/tayara_api/model/common"
+	commonReq "github.com/mo7amed4522/tayara_api/model/common/request"
+)
 
 type RequirementProfileReq struct {
 	DocumentTypeID uint   `json:"documentTypeId"`
@@ -27,6 +30,19 @@ type CustomTripCustomerRequestReq struct {
 	Selections           common.JSONMap `json:"selections" form:"selections"` // activities, itinerary, extras
 	EstimatedCost        int64          `json:"estimatedCost" form:"estimatedCost"`
 	Notes                string         `json:"notes" form:"notes"`
+}
+
+// CustomTripOfferReq agent accepts a custom-trip request and sets its final price (minor units).
+type CustomTripOfferReq struct {
+	RequestID  uint   `json:"requestId" binding:"required"`
+	FinalPrice int64  `json:"finalPrice" binding:"required"`
+	Notes      string `json:"notes"`
+}
+
+// CustomTripRequestListReq paginated listing of the agent's custom-trip requests.
+type CustomTripRequestListReq struct {
+	commonReq.PageInfo
+	Status string `json:"status" form:"status"`
 }
 
 type CustomTripTemplateReq struct {

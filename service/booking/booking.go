@@ -145,11 +145,11 @@ func validateBookingSource(userID uint, req request.CreateBookingReq) error {
 		if err := global.GVA_DB.Where("id = ? AND user_id = ?", *req.CustomTripRequestID, userID).First(&ctr).Error; err != nil {
 			return errors.New("custom-trip request not found")
 		}
-		if ctr.Status == constants.CustomTripStatusRejected {
-			return errors.New("custom-trip request is rejected")
+		if ctr.Status != constants.CustomTripStatusOfferSubmitted {
+			return errors.New("custom-trip request has no agent offer yet")
 		}
-		if ctr.EstimatedCost < 0 {
-			return errors.New("custom-trip request has an invalid estimated cost")
+		if ctr.FinalPrice <= 0 {
+			return errors.New("custom-trip request has no valid agent price")
 		}
 		var existing int64
 		if err := global.GVA_DB.Model(&booking.Booking{}).Where("custom_trip_request_id = ?", ctr.ID).Count(&existing).Error; err != nil {
@@ -369,7 +369,8 @@ func (b *BookingServices) resolveBookingSource(req request.CreateBookingReq) (ag
 	if req.CustomTripRequestID != nil {
 		var ctr booking.CustomTripRequest
 		if err := global.GVA_DB.First(&ctr, *req.CustomTripRequestID).Error; err == nil {
-			return ctr.AgentID, ctr.DestinationCountryID, ctr.EstimatedCost, 0, currency
+			// The booking price is the agent's offer, never the customer's estimate.
+			return ctr.AgentID, ctr.DestinationCountryID, ctr.FinalPrice, 0, currency
 		}
 	}
 	return 0, 0, 0, 0, currency

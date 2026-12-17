@@ -123,7 +123,7 @@ func (b *bookingInit) InitializeData(ctx context.Context) (context.Context, erro
 
 	ct := bookingmodel.CustomTripRequest{
 		RequestCode: "CT-3001", UserID: uAhmed, AgentID: aDesert,
-		DestinationCountryID: countryID(db, "TR"), EstimatedCost: 460000,
+		DestinationCountryID: countryID(db, "TR"), EstimatedCost: 460000, FinalPrice: 460000,
 		RequiredDocumentsSummary: common.JSONMap{"docs": []string{"passport_copy", "personal_photo"}},
 		TravelersCount:           1, Status: "offer_submitted", SubmittedAt: tAdd(now, -20*24),
 	}
@@ -294,6 +294,7 @@ func seedKhaledCustomTrip(db *gorm.DB, now time.Time) error {
 		AgentID:              agentID(db, "hello@desertsafari.ae"),
 		DestinationCountryID: countryID(db, "TR"),
 		EstimatedCost:        460000,
+		FinalPrice:           460000,
 		RequiredDocumentsSummary: common.JSONMap{
 			"docs": []string{"passport_copy", "personal_photo"},
 		},
